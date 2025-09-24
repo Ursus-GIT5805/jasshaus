@@ -4,7 +4,6 @@ pub mod ruleset;
 pub mod server;
 pub mod setting;
 
-use bitvec::vec::BitVec;
 use card::*;
 use mem_dbg::SizeFlags;
 use ruleset::*;
@@ -86,52 +85,48 @@ impl Player {
 // #[cfg_attr(debug_assertions, derive(mem_dbg::MemSize))]
 #[wasm_bindgen]
 pub struct PlaytypeSet {
-    list: BitVec<u8>,
-    list_misere: BitVec<u8>,
-    list_jokers: BitVec<u8>,
+    list: u32,
+    list_misere: u32,
+    list_jokers: u8,
 }
 
 impl PlaytypeSet {
-    pub fn new(num_jokers: usize) -> Self {
+    pub fn new() -> Self {
         Self {
-            list: BitVec::with_capacity(NUM_PLAYTYPES),
-            list_misere: BitVec::with_capacity(NUM_PLAYTYPES),
-            list_jokers: BitVec::with_capacity(num_jokers),
+            list: 0,
+            list_misere: 0,
+            list_jokers: 0,
         }
     }
 
-    pub fn set(&mut self, index: usize, val: bool) {
-        match self.list.get_mut(index) {
-            Some(mut bit) => *bit = val,
-            None => panic!("Index {} is out of range", index),
+    pub fn set(&mut self, index: usize, misere: bool, val: bool) {
+        if misere {
+            if val {
+                self.list_misere |= 1 << index;
+            } else {
+                self.list_misere &= !(1 << index);
+            }
+        } else {
+            if val {
+                self.list |= 1 << index;
+            } else {
+                self.list &= !(1 << index);
+            }
         }
     }
 
     pub fn insert(&mut self, pt: Playtype, misere: bool) {
         let index = pt.get_id();
 
-        if misere {
-            match self.list_misere.get_mut(index) {
-                Some(mut bit) => *bit = true,
-                None => panic!("Index {} is out of range", index),
-            }
-        } else {
-            match self.list.get_mut(index) {
-                Some(mut bit) => *bit = true,
-                None => panic!("Index {} is out of range", index),
-            }
-        }
+        self.set(index, misere, true);
     }
 
     pub fn insert_joker(&mut self, index: usize) {
-        match self.list_jokers.get_mut(index) {
-            Some(mut bit) => *bit = true,
-            None => panic!("Index {} is out of range", index),
-        }
+        self.list_jokers |= 1 << index;
     }
 
     pub fn has_joker(&self, index: usize) -> bool {
-        self.list_jokers[index]
+        (self.list_jokers >> index) & 1 == 1
     }
 
     pub fn has(&self, pt: Playtype, misere: bool) -> bool {
@@ -140,9 +135,9 @@ impl PlaytypeSet {
 
     pub fn has_id(&self, id: usize, misere: bool) -> bool {
         if misere {
-            self.list_misere[id]
+            (self.list_misere >> id) & 1 == 1
         } else {
-            self.list[id]
+            (self.list >> id) & 1 == 1
         }
     }
 
@@ -156,33 +151,21 @@ impl PlaytypeSet {
         }
     }
 
-    pub fn link_misere(&mut self, pt: Playtype) {
-        let has = self.has(pt, false) || self.has(pt, true);
-
-        if has {
-            self.insert(pt, false);
-            self.insert(pt, true);
-        }
+    pub fn link_misere(&mut self) {
+        self.list_misere |= self.list;
+        self.list |= self.list_misere;
     }
 
     pub fn clear(&mut self) {
-        self.list.clear();
-        self.list_misere.clear();
-        self.list_jokers.clear();
+        self.list = 0;
+        self.list_misere = 0;
+        self.list_jokers = 0;
     }
 }
 
 impl mem_dbg::MemSize for PlaytypeSet {
     fn mem_size(&self, _flags: SizeFlags) -> usize {
-        let mut total = 0;
-        total += self.list.capacity();
-        total += self.list_misere.capacity();
-        total += self.list_jokers.capacity();
-        total /= 8;
-
-        total += 3 * std::mem::size_of::<BitVec>();
-
-        total
+        4+4+1
     }
 }
 
@@ -278,25 +261,9 @@ impl Game {
 			  // }
 		};
 
-        let teams = {
-            let mut teams = vec![Team::default(); num_teams];
+        let teams = vec![Team::default(); num_teams];
 
-            match setting.announce {
-                AnnounceRule::Onetime { ref jokers, .. } => {
-                    let num_jokers = jokers.len();
-
-                    for team in teams.iter_mut() {
-                        let pset = PlaytypeSet::new(num_jokers);
-                        team.announced = Some(Box::from(pset));
-                    }
-                },
-                _ => {},
-            }
-
-            teams
-        };
-
-		Game {
+		let mut game = Game {
 			round: 0,
 			cards_played: 0,
 			played_cards: vec![],
@@ -318,7 +285,19 @@ impl Game {
 			passed: 0,
 
 			setting,
-		}
+		};
+
+        match game.setting.announce {
+            AnnounceRule::Onetime { .. } => {
+                for team in game.teams.iter_mut() {
+                    let pset = PlaytypeSet::new();
+                    team.announced = Some(Box::from(pset));
+                }
+            },
+            _ => {},
+        }
+
+        game
 	}
 
 	// Events ------
@@ -440,6 +419,7 @@ impl Game {
             let team = self.players[nplr].team_id;
 
             if self.can_team_announce(team) {
+                self.announce_player = nplr;
                 break;
             }
         }
@@ -812,13 +792,13 @@ impl Game {
 	}
 
     fn internal_announce(&mut self, pt: Playtype, misere: bool, joker: Option<usize>) {
+        let ann_team = self.current_team();
+
+        // Update which playtypes were announced
 		self.ruleset = RuleSet::new(pt, misere);
 		self.current_player = self.get_startplayer();
 
-        // Update which playtypes were announced
-        let team = self.current_team();
-
-        if let Some(set) = self.teams[team].announced.as_mut() {
+        if let Some(set) = self.teams[ann_team].announced.as_mut() {
             match joker {
                 Some(index) => set.insert_joker(index),
                 None => set.insert(pt, misere),
@@ -836,7 +816,7 @@ impl Game {
                 }
 
                 if link_misere {
-                    set.link_misere(pt);
+                    set.link_misere();
                 }
             }
         }
@@ -952,17 +932,18 @@ impl Game {
                     return false;
                 }
 
-                let team = self.players[self.current_player].team_id;
+                let team = self.current_team();
+
                 if let Some(index) = joker {
                     let has_joker = self.teams[team].announced.as_ref()
                         .map(|set| set.has_joker(index))
-                        .expect("Unreachable statement");
+                        .unwrap_or(false);
 
                     !has_joker
                 } else {
                     let announced_before = self.teams[team].announced.as_ref()
-                        .map(|set| set.has(pt, misere))
-                        .expect("Unreachable statement");
+                        .map(|ann| ann.has_id(id, misere))
+                        .unwrap_or(false);
 
                     !announced_before
                 }
@@ -1040,6 +1021,21 @@ impl Game {
 		team.won_points += p;
 	}
 
+    /// Returns whether the given joker_id can be used by the current team
+    pub fn joker_legal(&self, joker: usize) -> bool {
+        match self.setting.announce {
+            AnnounceRule::Onetime { ref jokers, .. } => {
+                let smaller = joker < jokers.len();
+                let used = self.teams[ self.current_team() ].announced.as_ref()
+                    .map(|ann| ann.has_joker(joker))
+                    .unwrap_or(true);
+
+                smaller && !used
+            },
+            _ => false,
+        }
+    }
+
 	/// Returns the number of cards that got distributed
 	pub fn cards_distributed(&self) -> usize {
 		NUM_CARDS - (NUM_CARDS % self.players.len())
@@ -1097,10 +1093,11 @@ impl Game {
                 let can_normal = !self.teams[team].announced
                     .as_ref()
                     .map(|set| set.has_id(id, false))
-                    .expect("Unreachable statement.");
+                    .unwrap_or(true);
+
                 let can_misere = self.setting.allow_misere && !self.teams[team].announced.as_ref()
                     .map(|set| set.has_id(id, true))
-                    .expect("Unreachable statement.");
+                    .unwrap_or(true);
 
                 can_normal || can_misere
             }).next()
@@ -1320,8 +1317,8 @@ impl Game {
 #[wasm_bindgen]
 impl Game {
 	pub fn from_object(obj: JsValue) -> Option<Self> {
-		match serde_wasm_bindgen::from_value(obj) {
-			Ok(r) => Some(r),
+		match serde_wasm_bindgen::from_value::<Self>(obj) {
+			Ok(game) => Some(game),
 			Err(_) => None,
 		}
 	}

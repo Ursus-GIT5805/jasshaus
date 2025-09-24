@@ -9,6 +9,7 @@ import {
 
 export const PASS_IMG = "img/pass.svg";
 export const MISERE_IMG = "img/misere.svg";
+export const JOKER_IMG = "img/joker.svg";
 
 type Language = "de" | "fr";
 

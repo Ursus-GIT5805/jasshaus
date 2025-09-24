@@ -56,6 +56,10 @@
 	overflow-y: auto;
     text-align: center;
     transition: 250ms;
+
+	.JokerMult {
+		display: none;
+	}
 }
 
 .AnnounceRow {
@@ -87,6 +91,37 @@
 
 .AnnounceRow div:hover {
     background-color: #88888840;
+}
+
+#announceWindow:not(.Misere) {
+	.NormalHide {
+		visibility: hidden;
+	}
+}
+
+#announceWindow.Misere {
+	.MisereHide {
+		visibility: hidden;
+	}
+}
+
+#announceWindow.Joker {
+	background-color: #1b1600;
+	border-color: #ffff00;
+	box-shadow: 0 0 6rem 0 #ffff00;
+
+	.JokerMult {
+		display: inline;
+	}
+
+	.Multiplier {
+		display: none;
+	}
+
+	.NormalHide,
+	.MisereHide {
+		visibility: visible;
+	}
 }
 
 /* --- */

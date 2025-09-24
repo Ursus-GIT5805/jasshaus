@@ -100,7 +100,10 @@ impl Playtype {
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen]
 pub fn get_playtype_id(item: Playtype) -> usize {
-	item.get_id()
+    match item {
+        Playtype::None => usize::MAX,
+        x => x.get_id(),
+    }
 }
 
 #[cfg(target_family = "wasm")]

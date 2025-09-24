@@ -58,6 +58,12 @@ body {
     border-width: 0 0.5rem 0.5rem 0;
 }
 
+#roundDetails.Joker {
+	background-color: #1b1600;
+	border-color: #ffff00;
+	box-shadow: 0 0 2rem 0 #ffff00;
+}
+
 #roundSymbols {
 	display: flex;
 	visibility: hidden;

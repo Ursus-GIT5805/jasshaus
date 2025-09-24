@@ -443,7 +443,7 @@ pub fn setting_coiffeur() -> Setting {
 		show_points_maximum: 300,
 
 		allow_pass: true,
-		allow_back_pass: false,
+		allow_back_pass: true,
 		pass_to_same_team: false,
 
 		strict_undertrumpf: true,

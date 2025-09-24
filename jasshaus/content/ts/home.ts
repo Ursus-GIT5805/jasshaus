@@ -3,6 +3,7 @@ import init, {
 	get_gamesettingform,
 	get_num_playtypes,
 	playtype_from_id,
+	setting_coiffeur,
 	setting_molotow,
 	setting_schieber,
 } from "../pkg/jasshaus_game.js";
@@ -112,7 +113,11 @@ export function createGameSettingForm(): object {
 			"#name": "Molotow",
 			"#type": "none",
 		},
-		custom: {
+		coiffeur: {
+			"#name": "Coiffeur",
+			"#type": "none",
+		},
+        custom: {
 			"#name": "Benutzerdefiniert",
 			"#type": formdata,
 		},
@@ -151,6 +156,7 @@ window.onload = async () => {
 		let data;
 		if (result === "classic") data = setting_schieber();
 		if (result === "molotow") data = setting_molotow();
+	    if (result === "coiffeur") data = setting_coiffeur();
 		if (result.hasOwnProperty("custom")) data = result["custom"];
 
 		let response = await request_room(URL, data);

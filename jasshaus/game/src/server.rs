@@ -116,7 +116,9 @@ impl JassRoom {
 
 						(pt, misere)
 					};
-					self.handle_announce(clients, pt, misere).await;
+
+                    // TODO also randomly decide joker
+					self.handle_announce(clients, pt, misere, None).await;
 				}
 			}
 			_ => {}
@@ -201,11 +203,20 @@ impl JassRoom {
 		}
 	}
 
-	async fn handle_announce(&mut self, clients: &mut ClientHandler, pt: Playtype, misere: bool) {
+	async fn handle_announce(&mut self, clients: &mut ClientHandler, pt: Playtype, misere: bool, joker: Option<usize>) {
 		self.roundstate = RoundState::Playing;
 
-		self.game.announce(pt, misere);
-		clients.ev_send_to_all(Announce(pt, misere)).await;
+        let ev = match joker {
+            Some(joker) => {
+                self.game.joker_announce(pt, misere, joker);
+                JokerAnnounce(pt, misere, joker)
+            },
+            None => {
+                self.game.announce(pt, misere);
+                Announce(pt, misere)
+            },
+        };
+		clients.ev_send_to_all(ev).await;
 
 		if let Some(plr) = self.game.player_with_marriage() {
 			let team = self.game.players[plr].team_id;
@@ -224,7 +235,7 @@ impl JassRoom {
         joker: Option<usize>
 	) {
 		if self.game.can_announce(plr_id) && self.game.legal_announcement(pt, misere, joker) {
-			self.handle_announce(clients, pt, misere).await;
+			self.handle_announce(clients, pt, misere, joker).await;
 		}
 	}
 
