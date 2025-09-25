@@ -11,10 +11,10 @@ pub const NUM_CARDS: usize = NUM_COLORS * NUM_NUMBERS;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, std::fmt::Debug, Hash)]
 pub enum Color {
-    Shield,
-    Acorn,
-    Rose,
-    Bell,
+	Shield,
+	Acorn,
+	Rose,
+	Bell,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, std::fmt::Debug, Hash)]
@@ -70,11 +70,11 @@ impl Card {
 		self.color * NUM_NUMBERS as u8 + self.number
 	}
 
-    pub fn is_legal(&self) -> bool {
-        let col = (0..NUM_COLORS as u8).contains(&self.color);
-        let num = (0..NUM_NUMBERS as u8).contains(&self.number);
-        col && num
-    }
+	pub fn is_legal(&self) -> bool {
+		let col = (0..NUM_COLORS as u8).contains(&self.color);
+		let num = (0..NUM_NUMBERS as u8).contains(&self.number);
+		col && num
+	}
 }
 
 impl Default for Card {

@@ -22,7 +22,7 @@ pub enum Event {
 	PlayShow(Show),
 
 	Announce(Playtype, bool),
-    JokerAnnounce(Playtype, bool, usize),
+	JokerAnnounce(Playtype, bool, usize),
 	Pass,
 
 	ShowPoints(i32, usize),
@@ -62,7 +62,6 @@ pub struct Player {
 	pub shows: Vec<Show>,
 }
 
-
 impl Player {
 	pub fn get_best_show(&self, ruleset: &RuleSet) -> Option<&Show> {
 		let mut show = match self.shows.first() {
@@ -85,88 +84,88 @@ impl Player {
 // #[cfg_attr(debug_assertions, derive(mem_dbg::MemSize))]
 #[wasm_bindgen]
 pub struct PlaytypeSet {
-    list: u32,
-    list_misere: u32,
-    list_jokers: u8,
+	list: u32,
+	list_misere: u32,
+	list_jokers: u8,
 }
 
 impl PlaytypeSet {
-    pub fn new() -> Self {
-        Self {
-            list: 0,
-            list_misere: 0,
-            list_jokers: 0,
-        }
-    }
+	pub fn new() -> Self {
+		Self {
+			list: 0,
+			list_misere: 0,
+			list_jokers: 0,
+		}
+	}
 
-    pub fn set(&mut self, index: usize, misere: bool, val: bool) {
-        if misere {
-            if val {
-                self.list_misere |= 1 << index;
-            } else {
-                self.list_misere &= !(1 << index);
-            }
-        } else {
-            if val {
-                self.list |= 1 << index;
-            } else {
-                self.list &= !(1 << index);
-            }
-        }
-    }
+	pub fn set(&mut self, index: usize, misere: bool, val: bool) {
+		if misere {
+			if val {
+				self.list_misere |= 1 << index;
+			} else {
+				self.list_misere &= !(1 << index);
+			}
+		} else {
+			if val {
+				self.list |= 1 << index;
+			} else {
+				self.list &= !(1 << index);
+			}
+		}
+	}
 
-    pub fn insert(&mut self, pt: Playtype, misere: bool) {
-        let index = pt.get_id();
+	pub fn insert(&mut self, pt: Playtype, misere: bool) {
+		let index = pt.get_id();
 
-        self.set(index, misere, true);
-    }
+		self.set(index, misere, true);
+	}
 
-    pub fn insert_joker(&mut self, index: usize) {
-        self.list_jokers |= 1 << index;
-    }
+	pub fn insert_joker(&mut self, index: usize) {
+		self.list_jokers |= 1 << index;
+	}
 
-    pub fn has_joker(&self, index: usize) -> bool {
-        (self.list_jokers >> index) & 1 == 1
-    }
+	pub fn has_joker(&self, index: usize) -> bool {
+		(self.list_jokers >> index) & 1 == 1
+	}
 
-    pub fn has(&self, pt: Playtype, misere: bool) -> bool {
-        self.has_id(pt.get_id(), misere)
-    }
+	pub fn has(&self, pt: Playtype, misere: bool) -> bool {
+		self.has_id(pt.get_id(), misere)
+	}
 
-    pub fn has_id(&self, id: usize, misere: bool) -> bool {
-        if misere {
-            (self.list_misere >> id) & 1 == 1
-        } else {
-            (self.list >> id) & 1 == 1
-        }
-    }
+	pub fn has_id(&self, id: usize, misere: bool) -> bool {
+		if misere {
+			(self.list_misere >> id) & 1 == 1
+		} else {
+			(self.list >> id) & 1 == 1
+		}
+	}
 
-    /// If one of pt1 or pt2 is in the set, insert both
-    pub fn link(&mut self, pt1: Playtype, pt2: Playtype, misere: bool) {
-        let has = self.has(pt1, misere) || self.has(pt2, misere);
+	/// If one of pt1 or pt2 is in the set, insert both
+	pub fn link(&mut self, pt1: Playtype, pt2: Playtype, misere: bool) {
+		let has = self.has(pt1, misere) || self.has(pt2, misere);
 
-        if has {
-            self.insert(pt1, misere);
-            self.insert(pt2, misere);
-        }
-    }
+		if has {
+			self.insert(pt1, misere);
+			self.insert(pt2, misere);
+		}
+	}
 
-    pub fn link_misere(&mut self) {
-        self.list_misere |= self.list;
-        self.list |= self.list_misere;
-    }
+	pub fn link_misere(&mut self) {
+		self.list_misere |= self.list;
+		self.list |= self.list_misere;
+	}
 
-    pub fn clear(&mut self) {
-        self.list = 0;
-        self.list_misere = 0;
-        self.list_jokers = 0;
-    }
+	pub fn clear(&mut self) {
+		self.list = 0;
+		self.list_misere = 0;
+		self.list_jokers = 0;
+	}
 }
 
 impl mem_dbg::MemSize for PlaytypeSet {
-    fn mem_size(&self, _flags: SizeFlags) -> usize {
-        4+4+1
-    }
+	fn mem_size(&self, _flags: SizeFlags) -> usize {
+		4 + 4 + 1
+	}
 }
 
 pub type TeamID = usize;
@@ -182,7 +181,7 @@ pub struct Team {
 	pub marriage_points: i32,
 	pub target: Option<i32>, // Used for Difference
 	pub won: Cardset,
-    announced: Option< Box<PlaytypeSet> >,
+	announced: Option<Box<PlaytypeSet>>,
 }
 
 #[wasm_bindgen]
@@ -225,7 +224,7 @@ pub struct Game {
 	pub players: Vec<Player>,
 	pub teams: Vec<Team>,
 
-    pub joker: Option<usize>,
+	pub joker: Option<usize>,
 	pub ruleset: RuleSet,
 	pub announce_player: usize,
 	pub current_player: usize,
@@ -261,7 +260,7 @@ impl Game {
 			  // }
 		};
 
-        let teams = vec![Team::default(); num_teams];
+		let teams = vec![Team::default(); num_teams];
 
 		let mut game = Game {
 			round: 0,
@@ -276,7 +275,7 @@ impl Game {
 			players: plrs,
 			teams: teams,
 
-            joker: None,
+			joker: None,
 			ruleset: RuleSet::default(),
 
 			announce_player: 0,
@@ -287,17 +286,17 @@ impl Game {
 			setting,
 		};
 
-        match game.setting.announce {
-            AnnounceRule::Onetime { .. } => {
-                for team in game.teams.iter_mut() {
-                    let pset = PlaytypeSet::new();
-                    team.announced = Some(Box::from(pset));
-                }
-            },
-            _ => {},
-        }
+		match game.setting.announce {
+			AnnounceRule::Onetime { .. } => {
+				for team in game.teams.iter_mut() {
+					let pset = PlaytypeSet::new();
+					team.announced = Some(Box::from(pset));
+				}
+			}
+			_ => {}
+		}
 
-        game
+		game
 	}
 
 	// Events ------
@@ -335,7 +334,7 @@ impl Game {
 						p
 					};
 
-                    let target = team.target.unwrap();
+					let target = team.target.unwrap();
 					let diff = (points - target).abs();
 
 					let has_win = team.won.len() > 0 || !needs_win;
@@ -353,7 +352,7 @@ impl Game {
 
 		// Rotate to the next player who must announce
 		self.round += 1;
-        self.update_announce_player();
+		self.update_announce_player();
 		self.current_player = self.announce_player;
 	}
 
@@ -412,18 +411,18 @@ impl Game {
 		hand.insert(king);
 	}
 
-    /// Determine and set the next announce_player
-    pub fn update_announce_player(&mut self) {
-        for i in 1..self.players.len() {
-            let nplr = (self.announce_player+i) % self.players.len();
-            let team = self.players[nplr].team_id;
+	/// Determine and set the next announce_player
+	pub fn update_announce_player(&mut self) {
+		for i in 1..self.players.len() {
+			let nplr = (self.announce_player + i) % self.players.len();
+			let team = self.players[nplr].team_id;
 
-            if self.can_team_announce(team) {
-                self.announce_player = nplr;
-                break;
-            }
-        }
-    }
+			if self.can_team_announce(team) {
+				self.announce_player = nplr;
+				break;
+			}
+		}
+	}
 
 	/// Returns the player who can still play the marriage
 	pub fn player_with_marriage(&self) -> Option<usize> {
@@ -781,68 +780,75 @@ impl Game {
 	}
 
 	pub fn pass(&mut self) {
-        loop {
-            self.passed += 1;
-		    self.current_player = self.get_announcing_player();
+		loop {
+			self.passed += 1;
+			self.current_player = self.get_announcing_player();
 
-            if self.can_team_announce(self.current_team()) {
-                break;
-            }
-        }
+			if self.can_team_announce(self.current_team()) {
+				break;
+			}
+		}
 	}
 
-    fn internal_announce(&mut self, pt: Playtype, misere: bool, joker: Option<usize>) {
-        let ann_team = self.current_team();
+	fn internal_announce(&mut self, pt: Playtype, misere: bool, joker: Option<usize>) {
+		let ann_team = self.current_team();
 
-        // Update which playtypes were announced
+		// Update which playtypes were announced
 		self.ruleset = RuleSet::new(pt, misere);
 		self.current_player = self.get_startplayer();
 
-        if let Some(set) = self.teams[ann_team].announced.as_mut() {
-            match joker {
-                Some(index) => set.insert_joker(index),
-                None => set.insert(pt, misere),
-            }
+		if let Some(set) = self.teams[ann_team].announced.as_mut() {
+			match joker {
+				Some(index) => set.insert_joker(index),
+				None => set.insert(pt, misere),
+			}
 
-            if let AnnounceRule::Onetime { link_slalom, link_big_slalom, link_guschtimary, link_misere, .. } = self.setting.announce {
-                if link_slalom {
-                    set.link(Playtype::SlalomUpdown, Playtype::SlalomDownup, misere);
-                }
-                if link_big_slalom {
-                    set.link(Playtype::BigSlalomUpdown, Playtype::BigSlalomDownup, misere);
-                }
-                if link_guschtimary {
-                    set.link(Playtype::Guschti, Playtype::Mary, misere);
-                }
+			if let AnnounceRule::Onetime {
+				link_slalom,
+				link_big_slalom,
+				link_guschtimary,
+				link_misere,
+				..
+			} = self.setting.announce
+			{
+				if link_slalom {
+					set.link(Playtype::SlalomUpdown, Playtype::SlalomDownup, misere);
+				}
+				if link_big_slalom {
+					set.link(Playtype::BigSlalomUpdown, Playtype::BigSlalomDownup, misere);
+				}
+				if link_guschtimary {
+					set.link(Playtype::Guschti, Playtype::Mary, misere);
+				}
 
-                if link_misere {
-                    set.link_misere();
-                }
-            }
-        }
+				if link_misere {
+					set.link_misere();
+				}
+			}
+		}
 
-        self.joker = joker;
+		self.joker = joker;
 
-        // Update active playtype
+		// Update active playtype
 		if let Playtype::Molotow = pt {
 			self.ruleset.active = Playtype::Updown;
 		}
 		self.update_ruletype();
 
-        // Start biding if necessary
+		// Start biding if necessary
 		if self.setting.must_bid() {
 			let plr = self.get_startplayer();
 			self.last_bid_player = Some(plr);
 		}
-    }
+	}
 
 	pub fn announce(&mut self, pt: Playtype, misere: bool) {
-        self.internal_announce(pt, misere, None);
-    }
+		self.internal_announce(pt, misere, None);
+	}
 
-    pub fn joker_announce(&mut self, pt: Playtype, misere: bool, joker: usize) {
-        self.internal_announce(pt, misere, Some(joker));
-    }
+	pub fn joker_announce(&mut self, pt: Playtype, misere: bool, joker: usize) {
+		self.internal_announce(pt, misere, Some(joker));
+	}
 
 	fn get_next_bid_player(&self) -> usize {
 		let team = self.players[self.current_player].team_id;
@@ -914,40 +920,44 @@ impl Game {
 
 	/// Returns whether the given announcement is legal
 	pub fn legal_announcement(&self, pt: Playtype, misere: bool, joker: Option<usize>) -> bool {
-        if !self.setting.allow_misere && misere {
+		if !self.setting.allow_misere && misere {
 			return false;
-        }
-        if pt == Playtype::None {
+		}
+		if pt == Playtype::None {
 			return false;
 		}
 
 		match self.setting.announce {
 			AnnounceRule::Choose => {
 				let id = pt.get_id();
-                self.setting.playtype[id].allow && joker.is_none()
+				self.setting.playtype[id].allow && joker.is_none()
 			}
-            AnnounceRule::Onetime { .. } => {
+			AnnounceRule::Onetime { .. } => {
 				let id = pt.get_id();
-                if !self.setting.playtype[id].allow {
-                    return false;
-                }
+				if !self.setting.playtype[id].allow {
+					return false;
+				}
 
-                let team = self.current_team();
+				let team = self.current_team();
 
-                if let Some(index) = joker {
-                    let has_joker = self.teams[team].announced.as_ref()
-                        .map(|set| set.has_joker(index))
-                        .unwrap_or(false);
+				if let Some(index) = joker {
+					let has_joker = self.teams[team]
+						.announced
+						.as_ref()
+						.map(|set| set.has_joker(index))
+						.unwrap_or(false);
 
-                    !has_joker
-                } else {
-                    let announced_before = self.teams[team].announced.as_ref()
-                        .map(|ann| ann.has_id(id, misere))
-                        .unwrap_or(false);
+					!has_joker
+				} else {
+					let announced_before = self.teams[team]
+						.announced
+						.as_ref()
+						.map(|ann| ann.has_id(id, misere))
+						.unwrap_or(false);
 
-                    !announced_before
-                }
-            },
+					!announced_before
+				}
+			}
 			_ => false,
 		}
 	}
@@ -986,55 +996,57 @@ impl Game {
 
 	/// Add points to a given team, automatically handling misere
 	fn add_points(&mut self, team_id: usize, points: i32) {
-        let real_team_id = if self.ruleset.misere {
+		let real_team_id = if self.ruleset.misere {
 			(team_id + 1) % self.teams.len()
 		} else {
 			team_id
 		};
 
-        if self.setting.points_only_announcer {
-            let announce_team = self.players[self.announce_player].team_id;
+		if self.setting.points_only_announcer {
+			let announce_team = self.players[self.announce_player].team_id;
 
-            if announce_team != real_team_id {
-                return;
-            }
-        }
+			if announce_team != real_team_id {
+				return;
+			}
+		}
 
 		let team = &mut self.teams[real_team_id];
 
 		let p = {
-            let id = self.ruleset.playtype.get_id();
-            let mult = match self.joker {
-                Some(joker) => {
-                    if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
-                        jokers[joker].multiplier
-                    } else {
-                        unreachable!()
-                    }
-                },
-                None => self.setting.playtype[id].multiplier,
-            };
+			let id = self.ruleset.playtype.get_id();
+			let mult = match self.joker {
+				Some(joker) => {
+					if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
+						jokers[joker].multiplier
+					} else {
+						unreachable!()
+					}
+				}
+				None => self.setting.playtype[id].multiplier,
+			};
 
-            points * mult
-        };
+			points * mult
+		};
 
 		team.won_points += p;
 	}
 
-    /// Returns whether the given joker_id can be used by the current team
-    pub fn joker_legal(&self, joker: usize) -> bool {
-        match self.setting.announce {
-            AnnounceRule::Onetime { ref jokers, .. } => {
-                let smaller = joker < jokers.len();
-                let used = self.teams[ self.current_team() ].announced.as_ref()
-                    .map(|ann| ann.has_joker(joker))
-                    .unwrap_or(true);
+	/// Returns whether the given joker_id can be used by the current team
+	pub fn joker_legal(&self, joker: usize) -> bool {
+		match self.setting.announce {
+			AnnounceRule::Onetime { ref jokers, .. } => {
+				let smaller = joker < jokers.len();
+				let used = self.teams[self.current_team()]
+					.announced
+					.as_ref()
+					.map(|ann| ann.has_joker(joker))
+					.unwrap_or(true);
 
-                smaller && !used
-            },
-            _ => false,
-        }
-    }
+				smaller && !used
+			}
+			_ => false,
+		}
+	}
 
 	/// Returns the number of cards that got distributed
 	pub fn cards_distributed(&self) -> usize {
@@ -1059,54 +1071,61 @@ impl Game {
 				_ => self.teams.iter().any(|team| maxp <= team.points),
 			},
 			EndCondition::Rounds(r) => r as usize <= self.round,
-            EndCondition::None => false,
+			EndCondition::None => false,
 		};
 
-        if end_condition {
-            return true;
-        }
+		if end_condition {
+			return true;
+		}
 
-        if self.round_ended() {
-            if !self.can_someone_announce() {
-                return true;
-            }
-        }
+		if self.round_ended() {
+			if !self.can_someone_announce() {
+				return true;
+			}
+		}
 
-        false
+		false
 	}
 
-    pub fn can_someone_announce(&self) -> bool {
-        let has_team = (0..self.teams.len()).into_iter()
-            .filter(|&id| self.can_team_announce(id))
-            .any(|_| true);
+	pub fn can_someone_announce(&self) -> bool {
+		let has_team = (0..self.teams.len())
+			.into_iter()
+			.filter(|&id| self.can_team_announce(id))
+			.any(|_| true);
 
-        has_team
-    }
+		has_team
+	}
 
-    /// Return whether the given team can announce if it were on turn
-    pub fn can_team_announce(&self, team: TeamID) -> bool {
-        let mut iter = (0..NUM_PLAYTYPES).into_iter()
-            .filter(|&id| self.setting.playtype[id].allow);
+	/// Return whether the given team can announce if it were on turn
+	pub fn can_team_announce(&self, team: TeamID) -> bool {
+		let mut iter = (0..NUM_PLAYTYPES)
+			.into_iter()
+			.filter(|&id| self.setting.playtype[id].allow);
 
-        let next = if let AnnounceRule::Onetime { .. } = self.setting.announce {
-            iter.filter(|&id| {
-                let can_normal = !self.teams[team].announced
-                    .as_ref()
-                    .map(|set| set.has_id(id, false))
-                    .unwrap_or(true);
+		let next = if let AnnounceRule::Onetime { .. } = self.setting.announce {
+			iter.filter(|&id| {
+				let can_normal = !self.teams[team]
+					.announced
+					.as_ref()
+					.map(|set| set.has_id(id, false))
+					.unwrap_or(true);
 
-                let can_misere = self.setting.allow_misere && !self.teams[team].announced.as_ref()
-                    .map(|set| set.has_id(id, true))
-                    .unwrap_or(true);
+				let can_misere = self.setting.allow_misere
+					&& !self.teams[team]
+						.announced
+						.as_ref()
+						.map(|set| set.has_id(id, true))
+						.unwrap_or(true);
 
-                can_normal || can_misere
-            }).next()
-        } else {
-            iter.next()
-        };
+				can_normal || can_misere
+			})
+			.next()
+		} else {
+			iter.next()
+		};
 
-        next.is_some()
-    }
+		next.is_some()
+	}
 
 	/// The beginplayer is the player who began the current turn
 	pub fn get_beginplayer(&self) -> usize {
@@ -1269,10 +1288,10 @@ impl Game {
 		self.played_cards.clone()
 	}
 
-    /// Returns the team of the currently active player
-    pub fn current_team(&self) -> TeamID {
-        self.players[ self.current_player ].team_id
-    }
+	/// Returns the team of the currently active player
+	pub fn current_team(&self) -> TeamID {
+		self.players[self.current_player].team_id
+	}
 
 	/// Returns the currently best team
 	pub fn get_winner_team(&self) -> TeamID {

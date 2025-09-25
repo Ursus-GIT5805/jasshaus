@@ -82,14 +82,14 @@ export class Main {
 	setupUI() {
 		this.ui.setupInterface(this.player_id, this.game);
 		this.ui.setupAnnounce(
-		  (pt: Playtype, misere: boolean, joker: undefined | number) => {
-			if(joker === undefined) {
-			  this.ev_send({ Announce: [pt, misere] });
-			} else {
-			  this.ev_send({ JokerAnnounce: [pt, misere, joker] });
-			}
-		  },
-		  () => this.ev_send("Pass"),
+			(pt: Playtype, misere: boolean, joker: undefined | number) => {
+				if (joker === undefined) {
+					this.ev_send({ Announce: [pt, misere] });
+				} else {
+					this.ev_send({ JokerAnnounce: [pt, misere, joker] });
+				}
+			},
+			() => this.ev_send("Pass"),
 		);
 		this.ui.setupBiding((bid) => this.ev_send({ Bid: bid }));
 		this.ui.setupShowButton((show) => this.ev_send({ PlayShow: show }));
@@ -220,21 +220,21 @@ export class Main {
 			this.ui.updateCurrent(this.game.current_player);
 			this.ui.updateOnturn();
 		} else if ("JokerAnnounce" in data) {
-		  let [pt, misere, joker] = data.JokerAnnounce;
+			let [pt, misere, joker] = data.JokerAnnounce;
 
-		  let pt_name = get_pt_name(pt, misere);
-		  let announce_msg = `Joker: ${pt_name}`;
-		  this.ui.gameMessage(announce_msg, this.game.get_announcing_player());
+			let pt_name = get_pt_name(pt, misere);
+			let announce_msg = `Joker: ${pt_name}`;
+			this.ui.gameMessage(announce_msg, this.game.get_announcing_player());
 
-		  this.game.joker_announce(pt, misere, joker);
+			this.game.joker_announce(pt, misere, joker);
 
-		  this.said_marriage = false;
-		  this.ui.shown.clear();
+			this.said_marriage = false;
+			this.ui.shown.clear();
 
-		  this.ui.closeAnnounceWindow();
-		  this.ui.updateRoundDetails();
-		  this.ui.updateCurrent(this.game.current_player);
-		  this.ui.updateOnturn();
+			this.ui.closeAnnounceWindow();
+			this.ui.updateRoundDetails();
+			this.ui.updateCurrent(this.game.current_player);
+			this.ui.updateOnturn();
 		} else if ("ShowPoints" in data) {
 			let [points, plr_id] = data.ShowPoints;
 			this.ui.players.setMessage(`${points}`, plr_id);

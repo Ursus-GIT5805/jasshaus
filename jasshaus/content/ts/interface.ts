@@ -1,6 +1,6 @@
 import { Hand } from "./hand.js";
 import {
-    JOKER_IMG,
+	JOKER_IMG,
 	MISERE_IMG,
 	PASS_IMG,
 	get_card_ele,
@@ -33,27 +33,20 @@ function playtype_button(pt: Playtype, mult: number): JQuery<HTMLElement> {
 	let src = get_pt_img_path(pt) || "";
 	let imgsrc = `pt${id}`;
 
-  let name_ele = $('<a>');
-  if(name) {
-	let pt_name = $('<a>')
-	  .text(name)
-	  .attr("text", imgsrc);
+	let name_ele = $("<a>");
+	if (name) {
+		let pt_name = $("<a>").text(name).attr("text", imgsrc);
 
-	name_ele.append( pt_name );
-  }
-  if(mult != 1) {
-	let a = $('<a class="Multiplier">').text(` (${mult}x)`);
-	name_ele.append(a);
-  }
+		name_ele.append(pt_name);
+	}
+	if (mult != 1) {
+		let a = $('<a class="Multiplier">').text(` (${mult}x)`);
+		name_ele.append(a);
+	}
 
-  let image = $("<img>")
-	.attr("src", src)
-	.attr("imgsrc", imgsrc);
+	let image = $("<img>").attr("src", src).attr("imgsrc", imgsrc);
 
-	let ele = $("<div>")
-		.attr("id", `pt${id}`)
-		.append( image )
-		.append( name_ele );
+	let ele = $("<div>").attr("id", `pt${id}`).append(image).append(name_ele);
 
 	return ele;
 }
@@ -71,7 +64,7 @@ export class UI {
 	carpet = new Carpet<Card>(0, 0, get_card_ele);
 	newcards: undefined | Cardset = undefined;
 
-  joker_id: undefined | number = undefined;
+	joker_id: undefined | number = undefined;
 
 	shown = new Set<string>();
 
@@ -102,7 +95,7 @@ export class UI {
 	}
 
 	setupAnnounce(
-	  announceCallback: (pt: Playtype, misere: boolean, joker: undefined | number) => void,
+		announceCallback: (pt: Playtype, misere: boolean, joker: undefined | number) => void,
 		passCallback: () => void,
 	) {
 		let pts = announceWindow.find("#announcePT").html("");
@@ -119,55 +112,55 @@ export class UI {
 			let mult = setting.multiplier;
 
 			let but = playtype_button(pt, mult);
-		  let callback = () => {
-			let misere = announceWindow.hasClass("Misere");
-			let joker = this.joker_id;
+			let callback = () => {
+				let misere = announceWindow.hasClass("Misere");
+				let joker = this.joker_id;
 
-			announceCallback(pt, misere, joker);
-		  };
-		  but.click(callback);
+				announceCallback(pt, misere, joker);
+			};
+			but.click(callback);
 
 			// Append it
 			if (pt.hasOwnProperty("Color")) cpts.append(but);
 			else pts.append(but);
 		}
 
-	  /// Display Jokers
-	  let ann = this.game.setting.announce;
+		/// Display Jokers
+		let ann = this.game.setting.announce;
 
-	  if( typeof ann === "object" && ann.hasOwnProperty("Onetime") ) {
-		let row = announceWindow.find("#jokers").html("");
+		if (typeof ann === "object" && ann.hasOwnProperty("Onetime")) {
+			let row = announceWindow.find("#jokers").html("");
 
-		let onetime = ann["Onetime"];
-		let num_jokers = onetime.jokers.length;
+			let onetime = ann["Onetime"];
+			let num_jokers = onetime.jokers.length;
 
-		for(let i = 0 ; i < num_jokers ; ++i) {
-		  const mult = onetime.jokers[i].multiplier;
-		  const text = `Joker ${mult}x`;
+			for (let i = 0; i < num_jokers; ++i) {
+				const mult = onetime.jokers[i].multiplier;
+				const text = `Joker ${mult}x`;
 
-		  const joker_idx = i;
+				const joker_idx = i;
 
-		  let click = () => {
-			if(this.joker_id === joker_idx) {
-			  announceWindow.removeClass("Joker");
-			  this.joker_id = undefined;
-			  return;
+				let click = () => {
+					if (this.joker_id === joker_idx) {
+						announceWindow.removeClass("Joker");
+						this.joker_id = undefined;
+						return;
+					}
+
+					announceWindow.addClass("Joker");
+					announceWindow.find(".JokerMult").text(` (${mult}x)`);
+					this.joker_id = joker_idx;
+				};
+
+				let button = $("<div>")
+					.click(click)
+					.attr("id", `joker${i}`)
+					.append($("<img>").attr("src", JOKER_IMG))
+					.append($("<a>").text(text));
+
+				row.append(button);
 			}
-
-			announceWindow.addClass("Joker");
-			announceWindow.find(".JokerMult").text(` (${mult}x)`);
-			this.joker_id = joker_idx;
-		  };
-
-		  let button = $("<div>")
-			.click(click)
-			.attr("id", `joker${i}`)
-			.append($("<img>").attr("src", JOKER_IMG))
-			.append($("<a>").text(text));
-
-		  row.append(button);
 		}
-	  }
 
 		/// Display Pass & Misere
 		let passmisere = announceWindow.find("#passmisere").html("");
@@ -196,30 +189,30 @@ export class UI {
 	}
 
 	updateAnnounce() {
-		for(let id = 0 ; id < get_num_playtypes() ; ++id) {
-		  let pt = playtype_from_id(id);
-		  if(pt === undefined) continue;
+		for (let id = 0; id < get_num_playtypes(); ++id) {
+			let pt = playtype_from_id(id);
+			if (pt === undefined) continue;
 
-		  let normal = this.game.legal_announcement(pt, false, undefined);
-		  let misere = this.game.legal_announcement(pt, true, undefined);
+			let normal = this.game.legal_announcement(pt, false, undefined);
+			let misere = this.game.legal_announcement(pt, true, undefined);
 
-		  let ele = announceWindow.find(`#pt${id}`);
+			let ele = announceWindow.find(`#pt${id}`);
 
-		  ele.toggleClass("NormalHide", !normal)
-		  ele.toggleClass("MisereHide", !misere)
+			ele.toggleClass("NormalHide", !normal);
+			ele.toggleClass("MisereHide", !misere);
 		}
 
-	  let ann = this.game.setting.announce;
-	  if(typeof ann === "object") {
-		let num_jokers = ann.Onetime.jokers.length;
+		let ann = this.game.setting.announce;
+		if (typeof ann === "object") {
+			let num_jokers = ann.Onetime.jokers.length;
 
-		for(let i = 0 ; i < num_jokers ; ++i) {
-		  let ele = announceWindow.find(`#joker${i}`);
-		  let legal = this.game.joker_legal(i);
+			for (let i = 0; i < num_jokers; ++i) {
+				let ele = announceWindow.find(`#joker${i}`);
+				let legal = this.game.joker_legal(i);
 
-		  ele.vis(legal);
+				ele.vis(legal);
+			}
 		}
-	  }
 	}
 
 	setupSummary() {
@@ -315,7 +308,7 @@ export class UI {
 		let setting = this.game.setting;
 
 		let end = setting.end_condition;
-		if(end === "None") {
+		if (end === "None") {
 			$("#gameTitle").text("Jass");
 		} else {
 			if ("Points" in end) $("#gameTitle").text("Punkte " + end.Points);
@@ -383,16 +376,16 @@ export class UI {
 	}
 
 	startAnnounce() {
-	  let can_pass = this.game.can_pass(this.player_id);
+		let can_pass = this.game.can_pass(this.player_id);
 
-	  this.updateAnnounce();
+		this.updateAnnounce();
 
-	  announceWindow.removeClass("Misere");
-	  announceWindow.removeClass("Joker");
-	  this.joker_id = undefined;
+		announceWindow.removeClass("Misere");
+		announceWindow.removeClass("Joker");
+		this.joker_id = undefined;
 
-	  announceWindow.find("#passButton").vis(can_pass);
-	  announceWindow.css("display", "block");
+		announceWindow.find("#passButton").vis(can_pass);
+		announceWindow.css("display", "block");
 	}
 	closeAnnounceWindow() {
 		announceWindow.css("display", "none");
@@ -532,7 +525,7 @@ export class UI {
 				}
 
 				let target = team.target;
-				if(target === undefined) target = 0;
+				if (target === undefined) target = 0;
 
 				let diff = Math.abs(p - target);
 				after += diff;
@@ -660,9 +653,9 @@ export class UI {
 
 		let ruleset = this.game.ruleset;
 		let announced = this.game.is_announced();
-	  let passes = this.game.passed;
+		let passes = this.game.passed;
 
-	  let joker = this.game.joker;
+		let joker = this.game.joker;
 
 		let pt_id = get_playtype_id(ruleset.playtype);
 		let rt_id = get_playtype_id(ruleset.active);
@@ -670,19 +663,16 @@ export class UI {
 		// display the main playtype
 		let title = get_pt_name(ruleset.playtype, ruleset.misere) || "";
 
-	  if(joker !== undefined) {
-		let ann = this.game.setting.announce;
+		if (joker !== undefined) {
+			let ann = this.game.setting.announce;
 
-		let mult = null;
-		if(typeof ann === "object") mult = ann.Onetime.jokers[joker].multiplier;
+			let mult = null;
+			if (typeof ann === "object") mult = ann.Onetime.jokers[joker].multiplier;
 
-		title = `${title} (${mult}x)`;
-	  }
+			title = `${title} (${mult}x)`;
+		}
 
-
-	  $("#namePT").text(title)
-		.vis(announced)
-		.attr("text", `pt${pt_id}`);
+		$("#namePT").text(title).vis(announced).attr("text", `pt${pt_id}`);
 		$("#roundPT").vis(announced);
 
 		let src = get_pt_img_path(ruleset.playtype);
@@ -697,9 +687,9 @@ export class UI {
 
 		// Handle Misere/Pass
 		$("#roundMisere").vis(ruleset.misere && announced);
-	  $("#roundDetails")
-		.toggleClass("Joker", typeof joker === "number")
-		.toggleClass("Misere", ruleset.misere);
+		$("#roundDetails")
+			.toggleClass("Joker", typeof joker === "number")
+			.toggleClass("Misere", ruleset.misere);
 		$("#roundPass").vis(passes > 0);
 	}
 

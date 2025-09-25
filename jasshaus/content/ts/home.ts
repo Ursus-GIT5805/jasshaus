@@ -1,5 +1,5 @@
 import init, {
-    Card,
+	Card,
 	get_gamesettingform,
 	get_num_playtypes,
 	playtype_from_id,
@@ -62,7 +62,7 @@ function card_form() {
 		grid[col][num].addClass("Selected");
 		cur_col = col;
 		cur_num = num;
-	}
+	};
 
 	let ele = $("<div>").addClass("CardGrid");
 	for (let color = 0; color < 4; color++) {
@@ -117,7 +117,7 @@ export function createGameSettingForm(): object {
 			"#name": "Coiffeur",
 			"#type": "none",
 		},
-        custom: {
+		custom: {
 			"#name": "Benutzerdefiniert",
 			"#type": formdata,
 		},
@@ -156,7 +156,7 @@ window.onload = async () => {
 		let data;
 		if (result === "classic") data = setting_schieber();
 		if (result === "molotow") data = setting_molotow();
-	    if (result === "coiffeur") data = setting_coiffeur();
+		if (result === "coiffeur") data = setting_coiffeur();
 		if (result.hasOwnProperty("custom")) data = result["custom"];
 
 		let response = await request_room(URL, data);

@@ -26,7 +26,7 @@ pub enum Playtype {
 	ColorDownup(u8),
 
 	#[default]
-    None = 255
+	None = 255,
 }
 
 const fn determine_num_playtypes() -> usize {
@@ -92,7 +92,7 @@ impl Playtype {
 			Playtype::ColorDownup(1) => 16,
 			Playtype::ColorDownup(2) => 17,
 			Playtype::ColorDownup(3) => 18,
-            _ => panic!("Illegal playtype"),
+			_ => panic!("Illegal playtype"),
 		}
 	}
 }
@@ -100,10 +100,10 @@ impl Playtype {
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen]
 pub fn get_playtype_id(item: Playtype) -> usize {
-    match item {
-        Playtype::None => usize::MAX,
-        x => x.get_id(),
-    }
+	match item {
+		Playtype::None => usize::MAX,
+		x => x.get_id(),
+	}
 }
 
 #[cfg(target_family = "wasm")]
@@ -244,7 +244,7 @@ impl RuleSet {
 				let values: [i32; 9] = [0, 0, 0, 14 * trumpf, 10, 2 + 18 * trumpf, 3, 4, 11];
 				values[card.number as usize]
 			}
-            _ => 0,
+			_ => 0,
 		}
 	}
 

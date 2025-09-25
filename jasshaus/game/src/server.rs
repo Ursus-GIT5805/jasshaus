@@ -62,7 +62,7 @@ impl JassRoom {
 	}
 
 	async fn start_round(&mut self, clients: &mut ClientHandler) {
-        let cards = {
+		let cards = {
 			let mut cards = all_cards();
 			let mut rng = rand::thread_rng();
 			cards.shuffle(&mut rng);
@@ -117,7 +117,7 @@ impl JassRoom {
 						(pt, misere)
 					};
 
-                    // TODO also randomly decide joker
+					// TODO also randomly decide joker
 					self.handle_announce(clients, pt, misere, None).await;
 				}
 			}
@@ -195,7 +195,7 @@ impl JassRoom {
 			}
 		}
 
-        let start_new_round = !self.game.should_end() && self.game.round_ended();
+		let start_new_round = !self.game.should_end() && self.game.round_ended();
 
 		if start_new_round {
 			self.game.update_round_results();
@@ -203,19 +203,25 @@ impl JassRoom {
 		}
 	}
 
-	async fn handle_announce(&mut self, clients: &mut ClientHandler, pt: Playtype, misere: bool, joker: Option<usize>) {
+	async fn handle_announce(
+		&mut self,
+		clients: &mut ClientHandler,
+		pt: Playtype,
+		misere: bool,
+		joker: Option<usize>,
+	) {
 		self.roundstate = RoundState::Playing;
 
-        let ev = match joker {
-            Some(joker) => {
-                self.game.joker_announce(pt, misere, joker);
-                JokerAnnounce(pt, misere, joker)
-            },
-            None => {
-                self.game.announce(pt, misere);
-                Announce(pt, misere)
-            },
-        };
+		let ev = match joker {
+			Some(joker) => {
+				self.game.joker_announce(pt, misere, joker);
+				JokerAnnounce(pt, misere, joker)
+			}
+			None => {
+				self.game.announce(pt, misere);
+				Announce(pt, misere)
+			}
+		};
 		clients.ev_send_to_all(ev).await;
 
 		if let Some(plr) = self.game.player_with_marriage() {
@@ -232,7 +238,7 @@ impl JassRoom {
 		pt: Playtype,
 		misere: bool,
 		plr_id: usize,
-        joker: Option<usize>
+		joker: Option<usize>,
 	) {
 		if self.game.can_announce(plr_id) && self.game.legal_announcement(pt, misere, joker) {
 			self.handle_announce(clients, pt, misere, joker).await;
@@ -329,8 +335,11 @@ impl ServerRoom<Event> for JassRoom {
 		match event {
 			PlayCard(card) => self.play_card(clients, card, plr_id).await,
 			Announce(pt, misere) => self.announce(clients, pt, misere, plr_id, None).await,
-            JokerAnnounce(pt, misere, joker) => self.announce(clients, pt, misere, plr_id, Some(joker)).await,
-	        Pass => self.pass(clients, plr_id).await,
+			JokerAnnounce(pt, misere, joker) => {
+				self.announce(clients, pt, misere, plr_id, Some(joker))
+					.await
+			}
+			Pass => self.pass(clients, plr_id).await,
 			PlayShow(show) => self.play_show(clients, show, plr_id).await,
 			Bid(bid) => self.bid(clients, bid, plr_id).await,
 			_ => {}
