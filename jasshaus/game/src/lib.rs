@@ -1113,7 +1113,7 @@ impl Game {
 			.into_iter()
 			.filter(|&id| self.setting.playtype[id].allow);
 
-		let next = if let AnnounceRule::Onetime { .. } = self.setting.announce {
+		let next = if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
 			iter.filter(|&id| {
 				let can_normal = !self.teams[team]
 					.announced
@@ -1128,7 +1128,19 @@ impl Game {
 						.map(|set| set.has_id(id, true))
 						.unwrap_or(true);
 
-				can_normal || can_misere
+				let can_joker = {
+					let total_jokers = jokers.len() as u32;
+					let used_jokers = self.teams[team]
+						.announced
+						.as_ref()
+						.map(|set| set.list_jokers.count_ones())
+						.unwrap_or(total_jokers);
+
+					let available_jokers = total_jokers - used_jokers;
+					0 < available_jokers
+				};
+
+				can_normal || can_misere || can_joker
 			})
 			.next()
 		} else {
