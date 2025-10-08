@@ -1,4 +1,6 @@
-// import { CommHandler } from "./chat.js";
+/*
+  Contains the WsHandler plugin
+*/
 
 import { ClientSetting } from "./clientsetting";
 
@@ -30,6 +32,7 @@ export class Wshandler {
 		client_id: ClientID,
 		offer: RTCSessionDescription,
 	) => Promise<undefined | RTCSessionDescription>;
+
 	rtc_onanswer?: (client_id: ClientID, answer: RTCSessionDescription) => Promise<void>;
 	rtc_onicecandidate?: (client_id: ClientID, candidate: RTCIceCandidate) => Promise<void>;
 
@@ -74,21 +77,17 @@ export class Wshandler {
 		};
 
 		this.socket.onerror = async (_) => {
-			alert("Ein Fehler während der Verbindung des Servers ist aufgetreten!");
+			alert("An error occured upon connecting to the server!");
 		};
 
 		this.socket.onclose = (_) => {
-			alert("Die Verbindung zum Server wurde geschlossen!");
+			alert("The connection to the server was closed!");
 		};
 	}
 
+	/// Send data to the server
 	send(data: any) {
 		let str = JSON.stringify(data);
-
-		// let pref = "\"" + BIG_IND;
-		// let suff = BIG_IND + "\"";
-		// string = string.replaceAll(pref, "");
-		// string = string.replaceAll(suff, "");
 
 		try {
 			this.socket.send(str);
@@ -211,7 +210,3 @@ export class Wshandler {
 		this.send("Pong");
 	}
 }
-
-/*const BIG_IND = "!XX!"
-BigInt.prototype.toJSON = function() { return BIG_IND + this.toString() + BIG_IND  }
-*/

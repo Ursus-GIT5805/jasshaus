@@ -61,9 +61,15 @@ async fn handle_ws_connection<S, E, G>(
 		}
 	};
 
+	let room_id = match u32::from_str_radix(&id, 16) {
+		Ok(id) => id,
+		Err(_) => return,
+	};
+
 	let room = {
 		let handler = rooms.lock().await;
-		match handler.get_room(&id) {
+
+		match handler.get_room(&room_id) {
 			Some(c) => c,
 			None => {
 				error!("Room {} is not available!", id);
@@ -75,7 +81,7 @@ async fn handle_ws_connection<S, E, G>(
 	handle_room(ws, client, room).await;
 
 	let mut handler = rooms.lock().await;
-	handler.maintain_room(&id).await;
+	handler.maintain_room(&room_id).await;
 }
 
 async fn handle_room<Setting, Event, Game>(
@@ -198,7 +204,12 @@ impl<'a> Server<'a> {
 
 					match res {
 						Some((id, _)) => {
-							Response::builder().status(StatusCode::OK).body(id).unwrap()
+							let encode = format!("{:08X}", id);
+
+							Response::builder()
+								.status(StatusCode::OK)
+								.body(encode)
+								.unwrap()
 						}
 						None => Response::builder()
 							.status(StatusCode::FORBIDDEN)

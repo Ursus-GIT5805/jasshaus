@@ -1,3 +1,7 @@
+/*
+  Contains classes which help for communication with other clients over RTC.
+*/
+
 import { ClientData, ClientID, PlayerID } from "./wshandler.js";
 
 class RTC {

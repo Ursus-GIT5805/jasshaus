@@ -1,6 +1,6 @@
 pub mod client;
 
-use rand::prelude::SliceRandom;
+use rand::{prelude::SliceRandom, Rng};
 use std::{ops::Deref, sync::Arc};
 use tokio::sync::Mutex;
 
@@ -378,7 +378,7 @@ where
 	}
 }
 
-pub type RoomID = String;
+pub type RoomID = u32;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub enum ServerRequest {
@@ -404,6 +404,7 @@ where
 	E: Clone + Send,
 	G: ServerRoom<E> + TryFrom<S> + Send,
 {
+	#[cfg(debug_assertions)]
 	room_next: u32,
 	rooms: HashMap<RoomID, RoomRef<S, E, G>>,
 }
@@ -411,12 +412,12 @@ where
 #[derive(Serialize, Deserialize, Clone)]
 pub struct RoomIndex {
 	pub players: Vec<String>,
-	pub id: RoomID,
+	pub id: String,
 	pub max_players: usize,
 }
 
 impl RoomIndex {
-	fn new<S, E, G>(id: RoomID, item: &Room<S, E, G>) -> Self
+	fn new<S, E, G>(id: String, item: &Room<S, E, G>) -> Self
 	where
 		S: Clone,
 		E: Clone,
@@ -444,43 +445,32 @@ where
 {
 	pub fn new() -> Self {
 		Self {
+			#[cfg(debug_assertions)]
 			room_next: 0u32,
 			rooms: HashMap::new(),
 		}
 	}
 
-	pub fn create_room(&mut self, setting: RoomSetting<S>) -> Option<(String, RoomRef<S, E, G>)> {
-		// TODO create a decent room id generator
-		let id: RoomID = {
-			let number = {
-				const ORDER: [usize; 32] = [
-					8, 19, 2, 13, 1, 17, 7, 0, 4, 11, 12, 9, 15, 18, 16, 5, 14, 3, 6, 10, 20, 21,
-					22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-				];
-
-				let mut x: u32 = 0;
-				for (i, &j) in ORDER.iter().enumerate() {
-					x |= ((self.room_next >> j) & 1) << i;
-				}
-				x
-			};
-
-			// custom base 32 encoding
-			let encode = {
-				const BASE: &[u8] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef".as_bytes();
-
-				let bytes: Vec<_> = (0..4)
-					.map(|x| {
-						let idx = (number >> 5 * x) & 0x1F;
-						BASE[idx as usize]
-					})
-					.collect();
-
-				RoomID::from_utf8_lossy(&bytes).into()
-			};
-
+	pub fn create_room(&mut self, setting: RoomSetting<S>) -> Option<(RoomID, RoomRef<S, E, G>)> {
+		let id: RoomID = if cfg! { debug_assertions } {
+			let id = self.room_next;
 			self.room_next += 1;
-			encode
+			id
+		} else {
+			let mut rng = rand::thread_rng();
+			let mut id = rng.gen();
+
+			let mut attempt = 0;
+			while self.rooms.contains_key(&id) {
+				attempt += 1;
+				id = rng.gen();
+
+				if 100 <= attempt {
+					return None;
+				}
+			}
+
+			id
 		};
 
 		// Handle if rooms are
@@ -548,7 +538,7 @@ where
 		for (id, room) in self.rooms.iter() {
 			let rlock = room.lock().await;
 			if !rlock.is_full() {
-				v.push(RoomIndex::new(id.clone(), rlock.deref()));
+				v.push(RoomIndex::new(format!("{:08X}", id), rlock.deref()));
 
 				if v.len() >= 32 {
 					break;
@@ -582,7 +572,7 @@ where
 			ServerRequest::ListRooms => {
 				let futures = self.rooms.iter().map(|(id, room)| async move {
 					let lock = room.lock().await;
-					RoomIndex::new(id.clone(), lock.deref())
+					RoomIndex::new(format!("{:08X}", id), lock.deref())
 				});
 
 				let results = futures::future::join_all(futures).await;
