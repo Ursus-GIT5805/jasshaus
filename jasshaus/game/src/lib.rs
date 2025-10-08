@@ -1005,7 +1005,7 @@ impl Game {
 		&mut self.teams[self.players[plr_id].team_id]
 	}
 
-	fn get_multiplier(&self) -> i32 {
+	pub fn get_multiplier(&self) -> i32 {
 		match self.joker {
 			Some(joker) => {
 				if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {

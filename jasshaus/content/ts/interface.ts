@@ -469,8 +469,8 @@ export class UI {
 <div style="font-size: 1.5em;">
 <a style="float: left;">Endstand</a> <a style="float: right;" id="result"></a></div>
 </div>
-</div>
-`);
+</div>`);
+
 			ele.find("#names").text(plrs.join(" & "));
 
 			let ele_gain = (title: string, points: number | string) => {
@@ -486,60 +486,77 @@ export class UI {
 			let evaltype = this.game.setting.point_eval;
 
 			let mods = ele.find("#mods");
-			let result = ele.find("#result");
 
-			if (evaltype === "Add") {
-				let lastp = this.game.setting.last_points;
-				let matchp = this.game.setting.match_points;
+			let list: [string, number, boolean][] = [];
+
+			let team_announced = this.game.players[this.game.get_announcing_player()].team_id;
+			let skip_points = this.game.setting.points_only_announcer && team_announced != team_id;
+
+			if (!skip_points) {
+				let mult = this.game.get_multiplier();
+				let lastp = this.game.setting.last_points * mult;
+				let matchp = this.game.setting.match_points * mult;
 
 				let won_points = team.won_points;
 				if (is_last_team) won_points -= lastp;
 				if (has_match) won_points -= matchp;
 
-				if (won_points != 0) mods.append(ele_gain("Stich", won_points));
-				if (team.show_points != 0) mods.append(ele_gain("Weis", team.show_points));
-				if (team.marriage_points != 0) mods.append(ele_gain("Stöck", team.marriage_points));
+				list.push(["Stich", won_points, true]);
+				if (is_last_team) list.push(["Letzter Stich", lastp, true]);
+				if (has_match) list.push(["Match", matchp, true]);
 
-				if (is_last_team && lastp != 0) mods.append(ele_gain("Letzter Stich", lastp));
-				if (has_match && matchp != 0) mods.append(ele_gain("Match", matchp));
+				let include_shows = true;
+				let include_marriage = true;
+				if (typeof evaltype === "object" && "Difference" in evaltype) {
+					let data = evaltype.Difference;
 
-				let after = team.points + team.won_points + team.show_points + team.marriage_points;
-				result.text(after);
-			} else if ("Difference" in evaltype) {
-				let data = evaltype.Difference;
-				let p = team.won_points;
-				let after = team.points;
-
-				if (!data.include_shows) {
-					after += team.show_points;
-					if (team.show_points > 0) mods.append(ele_gain("Weis", team.show_points));
-				} else {
-					p += team.show_points;
+					include_shows = data.include_shows;
+					include_marriage = data.include_marriage;
 				}
 
-				if (!data.include_marriage) {
-					after += team.marriage_points;
-					if (team.marriage_points > 0) mods.append(ele_gain("Stöck", team.marriage_points));
-				} else {
-					p += team.marriage_points;
+				list.push(["Weis", team.show_points, include_shows]);
+				list.push(["Stöck", team.marriage_points, include_marriage]);
+
+				let total = 0;
+				let diff_total = 0;
+
+				for (let ele of list) {
+					let [ident, points, in_diff] = ele;
+
+					if (points === 0) continue;
+
+					mods.append(ele_gain(ident, points));
+
+					if (in_diff) diff_total += points;
+					else total += points;
 				}
 
-				let target = team.target;
-				if (target === undefined) target = 0;
+				let after = 0;
+				if (evaltype === "Add") {
+					after = bef + total + diff_total;
+				} else if ("Difference" in evaltype) {
+					let data = evaltype.Difference;
 
-				let diff = Math.abs(p - target);
-				after += diff;
+					let target = team.target;
+					if (target === undefined) target = 0;
 
-				let text = "|" + p + "-" + team.target + "|";
-				text += " = " + diff;
-				mods.append(ele_gain("Differenz", text));
+					let diff = Math.abs(diff_total - target);
 
-				let extra_win = diff == 0 && (team.won.len() != 0 || !data.needs_win);
-				if (extra_win) {
-					mods.append(ele_gain("Extrapunkte", data.zero_diff_points));
-					after += data.zero_diff_points;
+					after = bef + diff + total;
+
+					let extra_win = diff == 0 && (team.won.len() != 0 || !data.needs_win);
+					if (extra_win) {
+						mods.append(ele_gain("Extrapunkte", data.zero_diff_points));
+						after += data.zero_diff_points;
+					}
+
+					let text = `| ${diff_total}-${team.target} | = ${diff}`;
+					mods.append(ele_gain("Differenz", text));
 				}
-				result.text(after);
+
+				ele.find("#result").text(after);
+			} else {
+				ele.find("#result").text(bef);
 			}
 
 			let cardlist = $("<div>").addClass("SummaryCards");
@@ -662,13 +679,17 @@ export class UI {
 
 		// display the main playtype
 		let title = get_pt_name(ruleset.playtype, ruleset.misere) || "";
+		let mult = 1;
+		if (announced) mult = this.game.get_multiplier();
 
 		if (joker !== undefined) {
 			let ann = this.game.setting.announce;
 
 			let mult = null;
 			if (typeof ann === "object") mult = ann.Onetime.jokers[joker].multiplier;
+		}
 
+		if (mult !== 1) {
 			title = `${title} (${mult}x)`;
 		}
 
