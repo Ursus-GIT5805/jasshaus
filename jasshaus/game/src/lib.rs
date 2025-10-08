@@ -186,12 +186,10 @@ pub struct Team {
 
 #[wasm_bindgen]
 impl Team {
-	#[inline]
 	pub fn gain_points(&self) -> i32 {
 		self.won_points + self.show_points + self.marriage_points
 	}
 
-	#[inline]
 	pub fn cur_points(&self) -> i32 {
 		self.points + self.gain_points()
 	}
@@ -382,8 +380,13 @@ impl Game {
 		self.marriage = MarriageState::PlayedBoth(plr);
 
 		let gain = self.setting.marriage_points;
-		let team = self.team_of(plr);
-		team.marriage_points += gain;
+		let mult = if self.setting.marriage_use_multiplicator {
+			self.get_multiplier()
+		} else {
+			1
+		};
+
+		self.team_of(plr).marriage_points += mult * gain;
 	}
 
 	/// Returns true if the given team would win with the marriage
@@ -539,7 +542,13 @@ impl Game {
 					val
 				};
 
-				self.teams[team_id].show_points += sp;
+				let mult = if self.setting.show_use_multiplicator {
+					self.get_multiplier()
+				} else {
+					1
+				};
+
+				self.teams[team_id].show_points += mult * sp;
 			}
 		}
 	}
@@ -660,7 +669,13 @@ impl Game {
 				val
 			};
 
-			self.teams[tid].show_points += sp;
+			let mult = if self.setting.table_show_use_multiplicator {
+				self.get_multiplier()
+			} else {
+				1
+			};
+
+			self.teams[tid].show_points += mult * sp;
 		}
 	}
 
@@ -962,23 +977,19 @@ impl Game {
 		}
 	}
 
-	#[inline]
 	/// Return whether something is announced the current turn
 	pub fn is_announced(&self) -> bool {
 		self.ruleset.playtype != Playtype::None
 	}
 
-	#[inline]
 	pub fn is_biding(&self) -> bool {
 		self.last_bid_player.is_some()
 	}
 
-	#[inline]
 	pub fn is_playing(&self) -> bool {
 		self.is_announced() && !self.is_biding()
 	}
 
-	#[inline]
 	/// Returns the number of currently played cards in the turn
 	pub fn num_played_cards(&self) -> usize {
 		self.played_cards.len()
@@ -994,6 +1005,22 @@ impl Game {
 		&mut self.teams[self.players[plr_id].team_id]
 	}
 
+	fn get_multiplier(&self) -> i32 {
+		match self.joker {
+			Some(joker) => {
+				if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
+					jokers[joker].multiplier
+				} else {
+					unreachable!()
+				}
+			}
+			None => {
+				let id = self.ruleset.playtype.get_id();
+				self.setting.playtype[id].multiplier
+			}
+		}
+	}
+
 	/// Add points to a given team, automatically handling misere
 	fn add_points(&mut self, team_id: usize, points: i32) {
 		let real_team_id = if self.ruleset.misere {
@@ -1003,31 +1030,15 @@ impl Game {
 		};
 
 		if self.setting.points_only_announcer {
-			let announce_team = self.players[self.announce_player].team_id;
+			let announce_team = self.players[self.get_announcing_player()].team_id;
 
 			if announce_team != real_team_id {
 				return;
 			}
 		}
 
+		let p = points * self.get_multiplier();
 		let team = &mut self.teams[real_team_id];
-
-		let p = {
-			let id = self.ruleset.playtype.get_id();
-			let mult = match self.joker {
-				Some(joker) => {
-					if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
-						jokers[joker].multiplier
-					} else {
-						unreachable!()
-					}
-				}
-				None => self.setting.playtype[id].multiplier,
-			};
-
-			points * mult
-		};
-
 		team.won_points += p;
 	}
 

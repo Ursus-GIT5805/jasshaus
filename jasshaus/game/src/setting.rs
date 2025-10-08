@@ -185,11 +185,15 @@ pub struct Setting {
 	pub allow_shows: bool,
 	#[Form("#name": "Weise geben Negativpunkte")]
 	pub show_gives_negative: bool,
+	#[Form("#name": "Weisen berücksichtigt Multiplikator")]
+	pub show_use_multiplicator: bool,
 
 	#[Form("#name": "Tischweise erlauben")]
 	pub allow_table_shows: bool,
 	#[Form("#name": "Tischweise geben Negativpunkte")]
 	pub table_show_gives_negative: bool,
+	#[Form("#name": "Tischweise berücksichtigen Multiplikator")]
+	pub table_show_use_multiplicator: bool,
 
 	#[Form("#name": "Maximale Weispunkte")]
 	pub show_points_maximum: i32,
@@ -198,6 +202,8 @@ pub struct Setting {
 	pub allow_marriage: bool,
 	#[Form("#name": "Stöckpunkte")]
 	pub marriage_points: i32,
+	#[Form("#name": "Stöck berücksichtigt Multiplikator")]
+	pub marriage_use_multiplicator: bool,
 
 	#[Form("#name": "Ansage")]
 	pub announce: AnnounceRule,
@@ -252,6 +258,10 @@ pub fn setting_schieber() -> Setting {
 		allow_table_shows: false,
 		show_gives_negative: false,
 		table_show_gives_negative: false,
+
+		show_use_multiplicator: false,
+		table_show_use_multiplicator: false,
+		marriage_use_multiplicator: false,
 
 		allow_misere: true,
 
@@ -325,6 +335,10 @@ pub fn setting_molotow() -> Setting {
 
 		allow_misere: false,
 
+		show_use_multiplicator: false,
+		table_show_use_multiplicator: false,
+		marriage_use_multiplicator: false,
+
 		announce: AnnounceRule::Random,
 		playtype: {
 			let mut v = vec![
@@ -384,6 +398,10 @@ pub fn setting_coiffeur() -> Setting {
 		show_gives_negative: false,
 		table_show_gives_negative: false,
 
+		show_use_multiplicator: true,
+		table_show_use_multiplicator: true,
+		marriage_use_multiplicator: true,
+
 		allow_misere: false,
 
 		announce: AnnounceRule::Onetime {
@@ -408,7 +426,7 @@ pub fn setting_coiffeur() -> Setting {
 				PlaytypeSetting {
 					allow: false,
 					multiplier: 1,
-					passed_player_begins: false,
+					passed_player_begins: true,
 				};
 				NUM_PLAYTYPES
 			];
