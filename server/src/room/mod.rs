@@ -1,6 +1,10 @@
 pub mod client;
 
-use rand::{prelude::SliceRandom, Rng};
+use rand::prelude::SliceRandom;
+
+#[cfg(not(debug_assertions))]
+use rand::prelude::Rng;
+
 use std::{ops::Deref, sync::Arc};
 use tokio::sync::Mutex;
 
@@ -452,11 +456,15 @@ where
 	}
 
 	pub fn create_room(&mut self, setting: RoomSetting<S>) -> Option<(RoomID, RoomRef<S, E, G>)> {
-		let id: RoomID = if cfg! { debug_assertions } {
+		#[cfg(debug_assertions)]
+		let id: RoomID = {
 			let id = self.room_next;
 			self.room_next += 1;
 			id
-		} else {
+		};
+
+		#[cfg(not(debug_assertions))]
+		let id: RoomID = {
 			let mut rng = rand::thread_rng();
 			let mut id = rng.gen();
 

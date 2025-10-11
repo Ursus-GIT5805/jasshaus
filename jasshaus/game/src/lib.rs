@@ -377,16 +377,23 @@ impl Game {
 
 	/// Play the marriage for th given player
 	pub fn play_marriage(&mut self, plr: usize) {
+		let announcing_team = self.players[self.get_announcing_player()].team_id;
+		let team_id = self.players[plr].team_id;
+
 		self.marriage = MarriageState::PlayedBoth(plr);
 
-		let gain = self.setting.marriage_points;
-		let mult = if self.setting.marriage_use_multiplicator {
-			self.get_multiplier()
-		} else {
-			1
-		};
+		let add_points = !self.setting.points_only_announcer || team_id == announcing_team;
 
-		self.team_of(plr).marriage_points += mult * gain;
+		if add_points {
+			let gain = self.setting.marriage_points;
+			let mult = self
+				.setting
+				.marriage_use_multiplicator
+				.then(|| self.get_multiplier())
+				.unwrap_or(1);
+
+			self.teams[team_id].marriage_points += mult * gain;
+		}
 	}
 
 	/// Returns true if the given team would win with the marriage
@@ -522,10 +529,15 @@ impl Game {
 			None => return,
 		};
 
+		let announcing_team = self.players[self.get_announcing_player()].team_id;
+		let add_points = self.setting.points_only_announcer || team_id == announcing_team;
+
 		// Handle shows
 		for plr in 0..self.players.len() {
 			if self.players[plr].team_id != team_id {
 				self.players[plr].shows.clear();
+				continue;
+			} else if !add_points {
 				continue;
 			}
 
@@ -542,11 +554,11 @@ impl Game {
 					val
 				};
 
-				let mult = if self.setting.show_use_multiplicator {
-					self.get_multiplier()
-				} else {
-					1
-				};
+				let mult = self
+					.setting
+					.show_use_multiplicator
+					.then(|| self.get_multiplier())
+					.unwrap_or(1);
 
 				self.teams[team_id].show_points += mult * sp;
 			}
@@ -1000,11 +1012,6 @@ impl Game {
 		self.cards_played / self.players.len()
 	}
 
-	/// Return a reference to the team of the plr_id
-	fn team_of(&mut self, plr_id: usize) -> &mut Team {
-		&mut self.teams[self.players[plr_id].team_id]
-	}
-
 	pub fn get_multiplier(&self) -> i32 {
 		match self.joker {
 			Some(joker) => {
@@ -1021,7 +1028,7 @@ impl Game {
 		}
 	}
 
-	/// Add points to a given team, automatically handling misere
+	/// Add points to a given team, automatically handling misere and multiplicator
 	fn add_points(&mut self, team_id: usize, points: i32) {
 		let real_team_id = if self.ruleset.misere {
 			(team_id + 1) % self.teams.len()
@@ -1029,17 +1036,12 @@ impl Game {
 			team_id
 		};
 
-		if self.setting.points_only_announcer {
-			let announce_team = self.players[self.get_announcing_player()].team_id;
+		let announce_team = self.players[self.get_announcing_player()].team_id;
+		let add_points = !self.setting.points_only_announcer || real_team_id == announce_team;
 
-			if announce_team != real_team_id {
-				return;
-			}
+		if add_points {
+			self.teams[real_team_id].won_points += points * self.get_multiplier();
 		}
-
-		let p = points * self.get_multiplier();
-		let team = &mut self.teams[real_team_id];
-		team.won_points += p;
 	}
 
 	/// Returns whether the given joker_id can be used by the current team
