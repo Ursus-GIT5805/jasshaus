@@ -111,7 +111,13 @@ export function createGameSettingForm(): object {
 		},
 		molotow: {
 			"#name": "Molotow",
-			"#type": "none",
+			"#type": {
+				"num_players": {
+					"#type": "int",
+					"#default": 4,
+					"#name": "Anzahl Spieler",
+				}
+			},
 		},
 		coiffeur: {
 			"#name": "Coiffeur",
@@ -155,8 +161,12 @@ window.onload = async () => {
 
 		let data;
 		if (result === "classic") data = setting_schieber();
-		if (result === "molotow") data = setting_molotow();
 		if (result === "coiffeur") data = setting_coiffeur();
+		if (result.hasOwnProperty("molotow")) {
+			data = setting_molotow();
+			data["num_players"] = result["molotow"]["num_players"];
+			console.log(data);
+		}
 		if (result.hasOwnProperty("custom")) data = result["custom"];
 
 		let response = await request_room(URL, data);

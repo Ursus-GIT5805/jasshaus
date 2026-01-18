@@ -3,8 +3,6 @@ export function detectMobile() {
 	return regexp.test(navigator.userAgent);
 }
 
-// Global functions
-
 /// Return true if two objects are equal in their properties
 export function objEquals(a: any, b: any) {
 	if (typeof a !== typeof b) return false;
@@ -23,8 +21,6 @@ export function objEquals(a: any, b: any) {
 
 export const DEV_MODE = window.location.protocol == "file:" || window.location.protocol == "http:";
 export const IS_MOBILE = detectMobile();
-
-//
 
 function getRoomID(): null | string {
 	let params = new URLSearchParams(location.search);
