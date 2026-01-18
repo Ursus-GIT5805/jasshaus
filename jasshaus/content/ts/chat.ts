@@ -223,6 +223,7 @@ export class CommHandler extends PeerHandler<CommClientData> {
 	): Promise<undefined | RTCSessionDescription> {
 		let answer = await super.rtc_onoffer(client_id, offer);
 		if (answer === undefined) return undefined;
+
 		this.addAudio(client_id);
 		return answer;
 	}

@@ -129,8 +129,9 @@ export class PeerHandler<Data> {
 		};
 
 		let stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-
 		this.rtc = new LocalRTC(stream, config, ice_callback);
+
+		console.log("RTC initiliased!");
 	}
 
 	setupRTC(id: ClientID) {
@@ -154,7 +155,10 @@ export class PeerHandler<Data> {
 	// ---
 
 	async rtc_onstart(client_id: ClientID): Promise<undefined | RTCSessionDescription> {
-		if (this.rtc == undefined) return undefined;
+		if (this.rtc === undefined) {
+			console.error("rtc_onstart called but RTC not initialised!");
+			return undefined;
+		}
 
 		this.setupRTC(client_id);
 		let pc = this.clients.get(client_id)?.rtc?.pc;
@@ -170,6 +174,11 @@ export class PeerHandler<Data> {
 		client_id: ClientID,
 		offer: RTCSessionDescription,
 	): Promise<undefined | RTCSessionDescription> {
+		if(this.rtc === undefined) {
+			console.error("rtc_onoffer called but RTC not initialised!");
+			return undefined;
+		}
+
 		this.setupRTC(client_id);
 
 		let pc = this.clients.get(client_id)?.rtc?.pc;

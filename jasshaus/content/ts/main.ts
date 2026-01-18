@@ -66,6 +66,7 @@ window.onload = async () => {
 			await main.comm.init_rtc(cred.username, cred.password, (ice, id) =>
 				main.wshandler.sendICECandidate(ice, id),
 			);
+			main.wshandler.rtc_start();
 
 			$("#botrightbuttons").append(main.comm.createMicbutton());
 		}, 0);
