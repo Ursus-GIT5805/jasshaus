@@ -16,6 +16,7 @@ const PROP_NAME = "#name";
 const PROP_DESC = "#desc";
 const PROP_TYPE = "#type";
 const PROP_DEFAULT = "#default";
+const PROP_ONCHANGE = "#onchange";
 
 // Dictionary containing the handler of Type-Form
 var form_type_handler: { [key: string]: () => Form } = {
@@ -152,6 +153,8 @@ function create_option_form(form: any, ident?: string): Form {
 	let desc = form[PROP_DESC];
 	if (desc) ele.append($("<i>").text(`(${desc})`));
 
+	let onchange = form[PROP_ONCHANGE];
+
 	// Create a select element for the option form
 	let select = $("<select>");
 	select.change(() => {
@@ -204,7 +207,13 @@ function create_option_form(form: any, ident?: string): Form {
 			let key = Object.keys(val)[0];
 			children[key].set(val[key]);
 		}
+
+		onchange?.(val);
 	};
+
+	if(onchange !== undefined) {
+		select.on("change", () => onchange(get()));
+	}
 
 	return { ele, get, set };
 }
