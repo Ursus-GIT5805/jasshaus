@@ -262,6 +262,17 @@
 	border-width: 0 0 0.1em 0;
 }
 
+#infoWindow {
+	display: flex;
+	flex-direction: column;
+	font-weight: bold;
+	font-size: 1.5rem;
+}
+
+#infoWindow:empty {
+	display: none;
+}
+
 @media (orientation: portrait) {
 	.Window {
 		max-width: 95%;

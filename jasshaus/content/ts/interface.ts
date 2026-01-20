@@ -92,6 +92,8 @@ export class UI {
 
 		this.setupGamedetails();
 		this.setupSummary();
+
+		this.showInfo("Wait for other players...");
 	}
 
 	setupAnnounce(
@@ -723,6 +725,10 @@ export class UI {
 	updateCurrent(player_id?: PlayerID) {
 		if (this.lock_updates) return;
 		this.players.setCurrent(player_id);
+	}
+
+	showInfo(info?: string) {
+		$("#infoWindow").text(info);
 	}
 
 	is_window_open(): boolean {

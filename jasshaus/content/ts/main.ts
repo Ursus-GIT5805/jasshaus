@@ -32,7 +32,10 @@ function setupSettings() {
 		SettingWindow.css("display", style);
 	};
 
-	let button = $("<img>").attr("src", "img/settings.svg").addClass("ActionButton").click(toggle);
+	let button = $("<img>")
+		.attr("src", "img/settings.svg")
+		.addClass("ActionButton")
+		.click(toggle);
 
 	SettingWindow.find("#closeSettings").click(toggle);
 

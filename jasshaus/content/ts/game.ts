@@ -24,8 +24,6 @@ $.fn.vis = function (v: boolean) {
 	return this.css("visibility", ["hidden", "visible"][+v]);
 };
 
-// TODO Extract ALL shows of a list of cards
-
 export class Main {
 	wshandler: Wshandler;
 
@@ -283,6 +281,7 @@ export class Main {
 			if (this.game.get_turn() == 0) {
 				for (let show of shows) this.ui.indicateShow(show);
 			}
+			this.ui.showInfo("");
 		} else if ("GameSetting" in data) {
 			let setting = data.GameSetting;
 			this.game = new Game(setting);
@@ -324,6 +323,7 @@ export class Main {
 			this.ui.updateHand();
 			this.ui.updatePoints();
 			this.ui.updateRoundDetails();
+			this.ui.showInfo("");
 		} else if ("Bid" in data) {
 			this.game.bid(data.Bid);
 
