@@ -42,9 +42,8 @@ pub enum RoomState {
 	Ending,
 }
 
-pub struct RoomSetting<Game> {
+pub struct RoomSetting {
 	pub public: bool,
-	pub game_setting: Game,
 }
 
 pub struct Room<S, E, G>
@@ -53,15 +52,16 @@ where
 	E: Clone,
 	G: ServerRoom<E> + TryFrom<S>,
 {
-	_marker: PhantomData<E>,
+	_marker_s: PhantomData<S>,
+	_marker_e: PhantomData<E>,
 	pub clients: ClientHandler,
 
-	pub setting: RoomSetting<S>,
+	pub setting: RoomSetting,
 	pub game: G,
 	pub state: RoomState,
 
-	pub num_votes: usize,
-	pub vote: Option<VotingType>,
+	num_votes: usize,
+	vote: Option<VotingType>,
 }
 
 pub type RoomRef<S, E, G> = Arc<Mutex<Room<S, E, G>>>;
@@ -72,11 +72,13 @@ where
 	E: Clone + Serialize,
 	G: ServerRoom<E> + Send + TryFrom<S>,
 {
-	pub fn try_new(setting: RoomSetting<S>) -> Result<Self, ()> {
-		let game = G::try_from(setting.game_setting.clone()).map_err(|_| ())?;
+	pub fn try_new(game_setting: S, setting: RoomSetting) -> Result<Self, ()> {
+		let game = G::try_from(game_setting)
+            .map_err(|_| ())?;
 
 		let res = Room {
-			_marker: PhantomData,
+			_marker_s: PhantomData,
+			_marker_e: PhantomData,
 			clients: ClientHandler::default(),
 
 			game,
@@ -91,7 +93,8 @@ where
 	}
 
 	pub async fn cleanup(&mut self) {
-		let futures = self.clients.iter_mut().map(|(_, client)| client.close());
+		let futures = self.clients.iter_mut()
+            .map(|(_, client)| client.close());
 
 		futures::future::join_all(futures).await;
 		self.clients.clear();
@@ -346,6 +349,7 @@ where
 
 	async fn handle_event(&mut self, ev: E, plr_id: usize) {
 		let _ = self.game.on_event(&mut self.clients, ev, plr_id).await;
+
 		if self.game.should_end() {
 			self.end_game().await;
 		}
@@ -402,15 +406,17 @@ pub enum ServerAnswer {
 	RoomList(Vec<RoomIndex>),
 }
 
-pub struct RoomManager<S, E, G>
+pub struct RoomManager<Settings, Event, Game>
 where
-	S: Clone + Send,
-	E: Clone + Send,
-	G: ServerRoom<E> + TryFrom<S> + Send,
+	Settings: Clone + Send,
+	Event: Clone + Send,
+	Game: ServerRoom<Event> + TryFrom<Settings> + Send,
 {
 	#[cfg(debug_assertions)]
 	room_next: u32,
-	rooms: HashMap<RoomID, RoomRef<S, E, G>>,
+
+	rooms: HashMap<RoomID, RoomRef<Settings, Event, Game>>,
+
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -455,7 +461,7 @@ where
 		}
 	}
 
-	pub fn create_room(&mut self, setting: RoomSetting<S>) -> Option<(RoomID, RoomRef<S, E, G>)> {
+	pub fn create_room(&mut self, game_setting: S, setting: RoomSetting) -> Option<(RoomID, RoomRef<S, E, G>)> {
 		#[cfg(debug_assertions)]
 		let id: RoomID = {
 			let id = self.room_next;
@@ -482,7 +488,7 @@ where
 		};
 
 		// Handle if rooms are
-		let room = match Room::<S, E, G>::try_new(setting) {
+		let room = match Room::<S, E, G>::try_new(game_setting, setting) {
 			Ok(r) => r,
 			Err(_) => return None,
 		};

@@ -3,6 +3,7 @@ pub mod ruleset;
 #[cfg(feature = "server")]
 pub mod server;
 pub mod setting;
+pub mod bot;
 
 use card::*;
 use mem_dbg::SizeFlags;
@@ -332,7 +333,7 @@ impl Game {
 						p
 					};
 
-					let target = team.target.unwrap();
+					let target = team.target.unwrap_or(0);
 					let diff = (points - target).abs();
 
 					let has_win = team.won.len() > 0 || !needs_win;
@@ -1345,6 +1346,7 @@ impl Game {
 		v.iter().map(|(_, i)| *i).collect()
 	}
 
+    /// Clone the game state, but only with publicly available values
 	pub fn public_clone(&self) -> Self {
 		let mut out = self.clone();
 

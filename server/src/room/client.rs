@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use axum::extract::ws::{Message, WebSocket};
 use futures::stream::SplitSink;
 use futures::SinkExt;
@@ -29,56 +30,79 @@ impl Connection {
 	}
 }
 
-pub struct Client {
-	pub data: ClientData,
-	pub player_id: usize,
-	pub vote: Option<usize>,
-	pub connection: ConnectionRef,
+#[async_trait]
+trait ClientConnection {
+    async fn send(&mut self, data: Message);
+    async fn close(&mut self);
+    async fn last_response(&self) -> Instant;
 }
 
-impl Client {
-	pub fn new(data: ClientData, player_id: usize, ws_tx: WsWriter) -> Self {
-		Client {
-			data,
-			player_id,
-			vote: None,
-			connection: Arc::from(Mutex::from(Connection::new(ws_tx))),
-		}
-	}
-
-	pub async fn send_msg(&mut self, data: Message) {
-		let mut conn = self.connection.lock().await;
+#[async_trait]
+impl ClientConnection for ConnectionRef {
+    async fn send(&mut self, data: Message) {
+        let mut conn = self.lock().await;
 		if let Err(e) = conn.ws.send(data).await {
 			error!("Error sending data socket: {}", e)
 		}
-	}
+    }
 
-	pub async fn send<T: Serialize>(&mut self, data: T) {
-		let jsonstr = serde_json::to_string(&data).unwrap();
-		let msg = Message::Text(jsonstr.into());
-		self.send_msg(msg).await;
-	}
-
-	pub async fn is_active(&mut self) -> bool {
-		self.send(SocketMessage::<()>::Ping).await;
-
-		let wait = tokio::time::Duration::from_secs(1);
-		let duration = tokio::time::Duration::from_secs(2);
-		tokio::time::sleep(wait).await;
-
-		let last = self.connection.lock().await.last_response;
-		last.elapsed() < duration
-	}
-
-	pub async fn close(&mut self) {
-		let mut conn = self.connection.lock().await;
+    async fn close(&mut self) {
+        let mut conn = self.lock().await;
 		match conn.ws.close().await {
 			Ok(_) => {}
 			Err(e) => {
 				error!("Could not close socket: {}", e)
 			}
 		}
+    }
+
+    async fn last_response(&self) -> Instant {
+        self.lock().await.last_response
+    }
+}
+
+pub struct Client {
+	pub data: ClientData,
+	pub player_id: usize,
+	pub vote: Option<usize>,
+	connection: Box<dyn ClientConnection + Send>,
+}
+
+impl Client {
+	pub fn new(data: ClientData, player_id: usize, conn: ConnectionRef) -> Self {
+        Client {
+			data,
+			player_id,
+			vote: None,
+			connection: Box::new(conn),
+		}
 	}
+
+	pub async fn send_msg(&mut self, data: Message) {
+        self.connection.send(data).await;
+	}
+
+	pub async fn send<T: Serialize>(&mut self, data: T) {
+		let jsonstr = serde_json::to_string(&data).unwrap();
+		let msg = Message::Text(jsonstr.into());
+
+        self.send_msg(msg).await;
+	}
+
+	pub async fn is_active(&mut self) -> bool {
+        self.send(SocketMessage::<()>::Ping).await;
+
+		let wait = tokio::time::Duration::from_secs(1);
+		let duration = tokio::time::Duration::from_secs(2);
+		tokio::time::sleep(wait).await;
+
+		let last = self.connection.last_response().await;
+		last.elapsed() < duration
+	}
+
+	pub async fn close(&mut self) {
+        self.connection.close().await;
+    }
 }
 
 #[derive(Default)]
@@ -97,8 +121,9 @@ impl ClientHandler {
 		let id = self.client_next;
 		self.client_next += 1;
 
-		let client = Client::new(client, plr_id, ws_tx);
-		let conn = client.connection.clone();
+        let conn = Arc::from(Mutex::from(Connection::new(ws_tx)));
+		let client = Client::new(client, plr_id, conn.clone());
+
 		self.clients.insert(id, client);
 		(conn, id)
 	}

@@ -170,9 +170,8 @@ impl<'a> Server<'a> {
 		let mut rooms = RoomManager::<S, E, G>::new();
 
 		if cfg!(debug_assertions) {
-			rooms.create_room(RoomSetting {
+			rooms.create_room(S::default(), RoomSetting {
 				public: true,
-				game_setting: S::default(),
 			});
 		}
 
@@ -188,7 +187,7 @@ impl<'a> Server<'a> {
 				post(|req: String| async move {
 					let mut rooms = post_binding.lock().await;
 
-					let setting: S = match serde_json::from_str(req.as_str()) {
+					let game_setting: S = match serde_json::from_str(req.as_str()) {
 						Ok(msg) => msg,
 						Err(_) => {
 							return Response::builder()
@@ -197,10 +196,12 @@ impl<'a> Server<'a> {
 								.unwrap()
 						}
 					};
-					let res = rooms.create_room(RoomSetting {
-						game_setting: setting,
+
+                    let room_setting = RoomSetting {
 						public: true,
-					});
+					};
+
+					let res = rooms.create_room(game_setting, room_setting);
 
 					match res {
 						Some((id, _)) => {

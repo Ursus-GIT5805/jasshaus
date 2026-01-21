@@ -11,7 +11,7 @@ use Event::*;
 #[derive(Clone, Copy)]
 pub enum GameError {
 	IllegalPlay,
-	NotOnTurn,
+    NotOnTurn,
 }
 
 #[derive(Clone, Copy, PartialEq, std::fmt::Debug, Serialize, Deserialize)]
@@ -23,7 +23,6 @@ pub enum RoundState {
 #[derive(Clone)]
 pub struct JassRoom {
 	starts: u32,
-	roundstate: RoundState,
 	game: Game,
 }
 
@@ -37,7 +36,6 @@ impl TryFrom<Setting> for JassRoom {
 
 		let res = Self {
 			starts: 0,
-			roundstate: RoundState::Starting,
 			game: Game::new(item),
 		};
 
@@ -78,7 +76,6 @@ impl JassRoom {
 			out
 		};
 
-		self.roundstate = RoundState::Starting;
 		self.game.start_new_round(cards);
 
 		for (_, client) in clients.iter_mut() {
@@ -126,10 +123,9 @@ impl JassRoom {
 	}
 
 	async fn play_card(&mut self, clients: &mut ClientHandler, card: Card, plr_id: usize) {
-		if self.roundstate != RoundState::Playing {
+		if !self.game.is_announced() {
 			return;
 		}
-
 		// Check for basic cheating
 		if !self.game.is_playing() {
 			return;
@@ -210,8 +206,6 @@ impl JassRoom {
 		misere: bool,
 		joker: Option<usize>,
 	) {
-		self.roundstate = RoundState::Playing;
-
 		let ev = match joker {
 			Some(joker) => {
 				self.game.joker_announce(pt, misere, joker);
@@ -349,7 +343,7 @@ impl ServerRoom<Event> for JassRoom {
 
 	fn get_player_bound(&self) -> (usize, usize) {
 		let n = self.game.setting.num_players;
-		(n, n)
+		(1, n)
 	}
 	fn should_end(&self) -> bool {
 		self.game.should_end()
