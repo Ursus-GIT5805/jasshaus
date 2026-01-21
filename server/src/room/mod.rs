@@ -17,7 +17,7 @@ use serde::*;
 
 #[async_trait]
 pub trait ServerRoom<T> {
-	type Err;
+	type Err: std::error::Error;
 
 	async fn start(&mut self, clients: &mut ClientHandler) -> Result<(), Self::Err>;
 
@@ -348,7 +348,10 @@ where
 	}
 
 	async fn handle_event(&mut self, ev: E, plr_id: usize) {
-		let _ = self.game.on_event(&mut self.clients, ev, plr_id).await;
+        if let Err(e) = self.game.on_event(&mut self.clients, ev, plr_id).await {
+            error!("Player [{}] Event error: {}", plr_id, e);
+            return;
+        }
 
 		if self.game.should_end() {
 			self.end_game().await;

@@ -8,16 +8,17 @@ use crate::*;
 use game_server::room::{client::*, *};
 use Event::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
+#[derive(thiserror::Error)]
 pub enum GameError {
+    #[error("Made illegal action")]
 	IllegalPlay,
-    NotOnTurn,
-}
 
-#[derive(Clone, Copy, PartialEq, std::fmt::Debug, Serialize, Deserialize)]
-pub enum RoundState {
-	Starting,
-	Playing,
+    #[error("Game doesn't allow this action")]
+    InvalidTiming,
+
+    #[error("Player is not on turn")]
+    NotOnTurn,
 }
 
 #[derive(Clone)]
@@ -122,22 +123,17 @@ impl JassRoom {
 		}
 	}
 
-	async fn play_card(&mut self, clients: &mut ClientHandler, card: Card, plr_id: usize) {
-		if !self.game.is_announced() {
-			return;
-		}
+	async fn play_card(&mut self, clients: &mut ClientHandler, card: Card, plr_id: usize) -> Result<(), GameError> {
 		// Check for basic cheating
 		if !self.game.is_playing() {
-			return;
+			return Err( GameError::InvalidTiming );
 		}
 		if self.game.current_player != plr_id {
-			return;
-		}
-		if !self
-			.game
-			.is_legal_card(&self.game.players[plr_id].hand, card)
+			return Err( GameError::NotOnTurn );
+        }
+		if !self.game.is_legal_card(&self.game.players[plr_id].hand, card)
 		{
-			return;
+			return Err( GameError::IllegalPlay );
 		}
 
 		// Handle shows
@@ -197,6 +193,8 @@ impl JassRoom {
 			self.game.update_round_results();
 			self.start_round(clients).await;
 		}
+
+        Ok(())
 	}
 
 	async fn handle_announce(
@@ -233,39 +231,51 @@ impl JassRoom {
 		misere: bool,
 		plr_id: usize,
 		joker: Option<usize>,
-	) {
-		if self.game.can_announce(plr_id) && self.game.legal_announcement(pt, misere, joker) {
-			self.handle_announce(clients, pt, misere, joker).await;
-		}
+	) -> Result<(), GameError> {
+        if self.game.can_announce(plr_id) {
+            return Err( GameError::NotOnTurn );
+        }
+        if self.game.legal_announcement(pt, misere, joker) {
+            return Err( GameError::IllegalPlay );
+        }
+
+		self.handle_announce(clients, pt, misere, joker).await;
+        Ok(())
 	}
 
-	async fn pass(&mut self, clients: &mut ClientHandler, plr_id: usize) {
+	async fn pass(&mut self, clients: &mut ClientHandler, plr_id: usize) -> Result<(), GameError> {
 		if self.game.can_pass(plr_id) {
-			self.game.pass();
-			clients.ev_send_to_all(Pass).await;
+            return Err( GameError::NotOnTurn );
 		}
+
+		self.game.pass();
+		clients.ev_send_to_all(Pass).await;
+        Ok(())
 	}
 
-	async fn play_show(&mut self, _clients: &mut ClientHandler, show: Show, plr_id: usize) {
+	async fn play_show(&mut self, _clients: &mut ClientHandler, show: Show, plr_id: usize) -> Result<(), GameError> {
 		if !self.game.can_show(plr_id) {
-			return;
+			return Err( GameError::InvalidTiming );
 		}
 		if let Err(_) = self.game.players[plr_id].hand.has_show(show) {
-			return;
+			return Err( GameError::IllegalPlay );
 		}
 		if self.game.players[plr_id].shows.iter().any(|s| *s == show) {
-			return;
+			return Err( GameError::IllegalPlay );
 		}
 
 		self.game.play_show(show, plr_id);
+        Ok(())
 	}
 
-	async fn bid(&mut self, clients: &mut ClientHandler, bid: i32, plr_id: usize) {
+	async fn bid(&mut self, clients: &mut ClientHandler, bid: i32, plr_id: usize) -> Result<(), GameError> {
 		if !self.game.can_bid(plr_id) {
-			return;
+			return Err( GameError::NotOnTurn );
 		}
+
 		self.game.bid(bid);
 		clients.ev_send_to_all(Bid(bid)).await;
+        Ok(())
 	}
 }
 
@@ -327,17 +337,18 @@ impl ServerRoom<Event> for JassRoom {
 		}
 
 		match event {
-			PlayCard(card) => self.play_card(clients, card, plr_id).await,
-			Announce(pt, misere) => self.announce(clients, pt, misere, plr_id, None).await,
+			PlayCard(card) => self.play_card(clients, card, plr_id).await?,
+			Announce(pt, misere) => self.announce(clients, pt, misere, plr_id, None).await?,
 			JokerAnnounce(pt, misere, joker) => {
 				self.announce(clients, pt, misere, plr_id, Some(joker))
-					.await
+					.await?
 			}
-			Pass => self.pass(clients, plr_id).await,
-			PlayShow(show) => self.play_show(clients, show, plr_id).await,
-			Bid(bid) => self.bid(clients, bid, plr_id).await,
+			Pass => self.pass(clients, plr_id).await?,
+			PlayShow(show) => self.play_show(clients, show, plr_id).await?,
+			Bid(bid) => self.bid(clients, bid, plr_id).await?,
 			_ => {}
 		}
+
 		Ok(())
 	}
 
