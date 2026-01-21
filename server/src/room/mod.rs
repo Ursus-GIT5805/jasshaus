@@ -54,11 +54,11 @@ where
 {
 	_marker_s: PhantomData<S>,
 	_marker_e: PhantomData<E>,
-	pub clients: ClientHandler,
+	clients: ClientHandler,
 
 	pub setting: RoomSetting,
-	pub game: G,
-	pub state: RoomState,
+	game: G,
+	state: RoomState,
 
 	num_votes: usize,
 	vote: Option<VotingType>,
@@ -124,7 +124,7 @@ where
 
 		let mut mex = vec![true; num_players];
 		for (_, client) in self.clients.iter() {
-			mex[client.player_id] = false;
+            mex[client.player_id] = false;
 		}
 		mex.into_iter().position(|r| r)
 	}
@@ -185,15 +185,13 @@ where
 		self.game.on_enter(&mut self.clients, plr_id).await;
 
 		if self.state == RoomState::Entering {
-			let (low, up) = self.game.get_player_bound();
+			let (_, up) = self.game.get_player_bound();
 			let num_connected = self.clients.len();
 
 			if num_connected == up {
 				self.quit_vote().await;
 				let _ = self.game.start(&mut self.clients).await;
 				self.state = RoomState::Playing;
-			} else if low <= num_connected {
-				self.start_vote(VotingType::StartGame).await;
 			}
 		}
 
@@ -551,18 +549,26 @@ where
 	}
 
 	pub async fn index_rooms(&self) -> Vec<RoomIndex> {
-		let mut v = vec![];
-		for (id, room) in self.rooms.iter() {
-			let rlock = room.lock().await;
-			if !rlock.is_full() {
-				v.push(RoomIndex::new(format!("{:08X}", id), rlock.deref()));
+		let iter = self.rooms.iter()
+            .map(|(id, room)| async move {
+			    let rlock = room.lock().await;
 
-				if v.len() >= 32 {
-					break;
-				}
-			}
-		}
-		v
+			    if !rlock.is_full() {
+                    let index = RoomIndex::new(format!("{:08X}", id), rlock.deref());
+				    Some(index)
+			    } else {
+                    None
+                }
+		    });
+
+        let results = futures::future::join_all(iter).await;
+
+        let indices = results.into_iter()
+            .filter_map(|x| x)
+            .take(32)
+            .collect();
+
+        indices
 	}
 
 	pub fn get_room(&self, id: &RoomID) -> Option<RoomRef<S, E, G>> {

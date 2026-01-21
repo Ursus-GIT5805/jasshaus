@@ -232,10 +232,10 @@ impl JassRoom {
 		plr_id: usize,
 		joker: Option<usize>,
 	) -> Result<(), GameError> {
-        if self.game.can_announce(plr_id) {
+        if !self.game.can_announce(plr_id) {
             return Err( GameError::NotOnTurn );
         }
-        if self.game.legal_announcement(pt, misere, joker) {
+        if !self.game.legal_announcement(pt, misere, joker) {
             return Err( GameError::IllegalPlay );
         }
 
@@ -244,7 +244,7 @@ impl JassRoom {
 	}
 
 	async fn pass(&mut self, clients: &mut ClientHandler, plr_id: usize) -> Result<(), GameError> {
-		if self.game.can_pass(plr_id) {
+		if !self.game.can_pass(plr_id) {
             return Err( GameError::NotOnTurn );
 		}
 
