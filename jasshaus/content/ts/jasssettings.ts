@@ -8,7 +8,7 @@ function updateCardskin(res: any) {
 	set_card_skin(res);
 
 	// Update card images
-	$("*[imgsrc^=card]").map((_, ele) => {
+	document.querySelectorAll("*[imgsrc^=card]").forEach((ele) => {
 		let att = ele.getAttribute("imgsrc");
 		if (att === null) return;
 
@@ -19,7 +19,7 @@ function updateCardskin(res: any) {
 	});
 
 	// Update playtype images
-	$("*[imgsrc^=pt]").map((_, ele) => {
+	document.querySelectorAll("*[imgsrc^=pt]").forEach((ele) => {
 		let att = ele.getAttribute("imgsrc");
 		if (att === null) return;
 
@@ -28,11 +28,11 @@ function updateCardskin(res: any) {
 		if (pt === undefined) return;
 
 		let path = get_pt_img_path(pt) || "";
-		$(ele).attr("src", path);
+		ele.setAttribute("src", path);
 	});
 
 	// Update playtype names
-	$("*[text^=pt]").map((_, ele) => {
+	document.querySelectorAll("*[text^=pt]").forEach((ele) => {
 		let att = ele.getAttribute("text");
 		if (att === null) return;
 
@@ -41,7 +41,7 @@ function updateCardskin(res: any) {
 		if (pt === undefined) return;
 
 		let text = get_pt_name(pt) || "";
-		$(ele).text(text);
+		ele.textContent = text;
 	});
 }
 

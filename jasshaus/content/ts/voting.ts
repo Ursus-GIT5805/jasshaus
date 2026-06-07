@@ -2,7 +2,7 @@ import { ClientID } from "./wshandler";
 
 class Option {
 	name: string;
-	ele: JQuery<HTMLElement>;
+	ele: HTMLElement;
 	total: number = 0;
 	agrees: number = 0;
 
@@ -10,15 +10,16 @@ class Option {
 		this.name = name;
 		this.total = total;
 
-		this.ele = $("<div>").click(() => {
+		this.ele = document.createElement("div");
+		this.ele.addEventListener("click", () => {
 			this.agree();
-			this.ele.addClass("Selected");
+			this.ele.classList.add("Selected");
 		});
 		this.update();
 	}
 
 	update(): void {
-		this.ele.text(`${this.name} (${this.agrees}/${this.total})`);
+		this.ele.textContent = `${this.name} (${this.agrees}/${this.total})`;
 	}
 
 	setTotal(n: number): void {
@@ -36,31 +37,37 @@ class Option {
 class VoteManager {
 	total: number = 0;
 	options: Option[] = [];
-	ele: JQuery<HTMLElement>;
+	ele: HTMLElement;
 	votes = new Map<number, number>();
 
 	constructor(
 		text: string,
 		total: number,
 		options: string[],
-		container: JQuery<HTMLElement>,
+		container: HTMLElement,
 		voteCallback?: (index: number) => void,
 	) {
 		this.total = total;
-		let ele = $('<div class="VoteButtons">');
+		let ele = document.createElement("div");
+		ele.className = "VoteButtons";
 
 		for (let i = 0; i < options.length; ++i) {
 			let opt = new Option(options[i], total);
-			if (voteCallback) opt.ele.click(() => voteCallback(i));
+			if (voteCallback) opt.ele.addEventListener("click", () => voteCallback(i));
 
 			this.options.push(opt);
-			ele.append(opt.ele);
+			ele.appendChild(opt.ele);
 		}
 
-		let cont = $('<div class="VoteWindow">').append($("<h2>").text(text)).append(ele);
+		let cont = document.createElement("div");
+		cont.className = "VoteWindow";
+		let h2 = document.createElement("h2");
+		h2.textContent = text;
+		cont.appendChild(h2);
+		cont.appendChild(ele);
 		this.ele = cont;
 
-		container.append(cont);
+		container.appendChild(cont);
 	}
 
 	agreeTo(opt: number, useVote: boolean, client_id?: number): void {
@@ -93,14 +100,14 @@ class VoteManager {
 
 export class VoteHandler {
 	num_clients: number = 1;
-	container: JQuery<HTMLElement>;
+	container: HTMLElement;
 
 	vote?: VoteManager = undefined;
 	callback?: (index: number) => void = undefined;
 
-	constructor(container?: JQuery<HTMLElement>, callback?: (index: number) => void) {
+	constructor(container?: HTMLElement, callback?: (index: number) => void) {
 		if (container) this.container = container;
-		else this.container = $("body");
+		else this.container = document.body;
 
 		this.callback = callback;
 	}
@@ -125,7 +132,7 @@ export class VoteHandler {
 
 		if (type == "Revanche") opts = ["Ja", "Nein"];
 
-		this.vote = new VoteManager(type, this.num_clients, opts, $("body"), this.callback);
+		this.vote = new VoteManager(type, this.num_clients, opts, document.body, this.callback);
 	}
 
 	onvotequit() {

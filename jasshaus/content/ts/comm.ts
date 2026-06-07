@@ -174,7 +174,7 @@ export class PeerHandler<Data> {
 		client_id: ClientID,
 		offer: RTCSessionDescription,
 	): Promise<undefined | RTCSessionDescription> {
-		if(this.rtc === undefined) {
+		if (this.rtc === undefined) {
 			console.error("rtc_onoffer called but RTC not initialised!");
 			return undefined;
 		}

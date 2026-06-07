@@ -20,33 +20,46 @@ import { objEquals } from "./utility.js";
 import { PlayerID } from "./wshandler.js";
 import { Carpet } from "./carpet.js";
 
-const announceWindow = $("#announceWindow");
-const roundSummary = $("#roundSummary");
+const announceWindow = document.getElementById("announceWindow")!;
+const roundSummary = document.getElementById("roundSummary")!;
 
 const I32_MIN = -2147483648;
 const I32_MAX = 2147483647;
 
-function playtype_button(pt: Playtype, mult: number): JQuery<HTMLElement> {
+function setVisibility(ele: HTMLElement, visible: boolean) {
+	ele.style.visibility = visible ? "visible" : "hidden";
+}
+
+function playtype_button(pt: Playtype, mult: number): HTMLElement {
 	let id = get_playtype_id(pt);
 
 	let name = get_pt_name(pt);
 	let src = get_pt_img_path(pt) || "";
 	let imgsrc = `pt${id}`;
 
-	let name_ele = $("<a>");
+	let name_ele = document.createElement("a");
 	if (name) {
-		let pt_name = $("<a>").text(name).attr("text", imgsrc);
+		let pt_name = document.createElement("a");
+		pt_name.textContent = name;
+		pt_name.setAttribute("text", imgsrc);
 
-		name_ele.append(pt_name);
+		name_ele.appendChild(pt_name);
 	}
 	if (mult != 1) {
-		let a = $('<a class="Multiplier">').text(` (${mult}x)`);
-		name_ele.append(a);
+		let a = document.createElement("a");
+		a.classList.add("Multiplier");
+		a.textContent = ` (${mult}x)`;
+		name_ele.appendChild(a);
 	}
 
-	let image = $("<img>").attr("src", src).attr("imgsrc", imgsrc);
+	let image = document.createElement("img");
+	image.setAttribute("src", src);
+	image.setAttribute("imgsrc", imgsrc);
 
-	let ele = $("<div>").attr("id", `pt${id}`).append(image).append(name_ele);
+	let ele = document.createElement("div");
+	ele.setAttribute("id", `pt${id}`);
+	ele.appendChild(image);
+	ele.appendChild(name_ele);
 
 	return ele;
 }
@@ -71,7 +84,7 @@ export class UI {
 	constructor(onplay: (card: Card) => boolean, game: Game) {
 		this.game = game;
 
-		this.hand = new Hand<Card>($("#cards"), get_card_ele, onplay);
+		this.hand = new Hand<Card>(document.getElementById("cards")!, get_card_ele, onplay);
 		this.hand.indicate_new = false;
 
 		this.carpet.setDropAction((card) => {
@@ -100,8 +113,10 @@ export class UI {
 		announceCallback: (pt: Playtype, misere: boolean, joker: undefined | number) => void,
 		passCallback: () => void,
 	) {
-		let pts = announceWindow.find("#announcePT").html("");
-		let cpts = announceWindow.find("#announcePTCol").html("");
+		let pts = announceWindow.querySelector("#announcePT")!;
+		pts.innerHTML = "";
+		let cpts = announceWindow.querySelector("#announcePTCol")!;
+		cpts.innerHTML = "";
 
 		// Display Playtypes
 		for (let id = 0; id < get_num_playtypes(); id++) {
@@ -115,23 +130,24 @@ export class UI {
 
 			let but = playtype_button(pt, mult);
 			let callback = () => {
-				let misere = announceWindow.hasClass("Misere");
+				let misere = announceWindow.classList.contains("Misere");
 				let joker = this.joker_id;
 
 				announceCallback(pt, misere, joker);
 			};
-			but.click(callback);
+			but.addEventListener("click", callback);
 
 			// Append it
-			if (pt.hasOwnProperty("Color")) cpts.append(but);
-			else pts.append(but);
+			if (pt.hasOwnProperty("Color")) cpts.appendChild(but);
+			else pts.appendChild(but);
 		}
 
 		/// Display Jokers
 		let ann = this.game.setting.announce;
 
 		if (typeof ann === "object" && ann.hasOwnProperty("Onetime")) {
-			let row = announceWindow.find("#jokers").html("");
+			let row = announceWindow.querySelector("#jokers")!;
+			row.innerHTML = "";
 
 			let onetime = ann["Onetime"];
 			let num_jokers = onetime.jokers.length;
@@ -144,49 +160,69 @@ export class UI {
 
 				let click = () => {
 					if (this.joker_id === joker_idx) {
-						announceWindow.removeClass("Joker");
+						announceWindow.classList.remove("Joker");
 						this.joker_id = undefined;
 						return;
 					}
 
-					announceWindow.addClass("Joker");
-					announceWindow.find(".JokerMult").text(` (${mult}x)`);
+					announceWindow.classList.add("Joker");
+					let jokerMult = announceWindow.querySelector(".JokerMult");
+					if (jokerMult) jokerMult.textContent = ` (${mult}x)`;
 					this.joker_id = joker_idx;
 				};
 
-				let button = $("<div>")
-					.click(click)
-					.attr("id", `joker${i}`)
-					.append($("<img>").attr("src", JOKER_IMG))
-					.append($("<a>").text(text));
+				let button = document.createElement("div");
+				button.addEventListener("click", click);
+				button.setAttribute("id", `joker${i}`);
 
-				row.append(button);
+				let img = document.createElement("img");
+				img.setAttribute("src", JOKER_IMG);
+				button.appendChild(img);
+
+				let a = document.createElement("a");
+				a.textContent = text;
+				button.appendChild(a);
+
+				row.appendChild(button);
 			}
 		}
 
 		/// Display Pass & Misere
-		let passmisere = announceWindow.find("#passmisere").html("");
+		let passmisere = announceWindow.querySelector("#passmisere")!;
+		passmisere.innerHTML = "";
 
 		if (this.game.setting.allow_misere) {
-			let click = () => announceWindow.toggleClass("Misere");
+			let click = () => announceWindow.classList.toggle("Misere");
 
-			let but = $("<div>")
-				.click(click)
-				.append($("<img>").attr("src", MISERE_IMG))
-				.append($("<a>").text("Misère"));
+			let but = document.createElement("div");
+			but.addEventListener("click", click);
 
-			passmisere.append(but);
+			let img = document.createElement("img");
+			img.setAttribute("src", MISERE_IMG);
+			but.appendChild(img);
+
+			let a = document.createElement("a");
+			a.textContent = "Misère";
+			but.appendChild(a);
+
+			passmisere.appendChild(but);
 		}
 
 		// Display Pass Button
 		if (this.game.setting.allow_pass) {
-			let but = $("<div>")
-				.click(passCallback)
-				.attr("id", "passButton")
-				.append($("<img>").attr("src", PASS_IMG))
-				.append($("<a>").text("Schieben"));
+			let but = document.createElement("div");
+			but.addEventListener("click", passCallback);
+			but.setAttribute("id", "passButton");
 
-			passmisere.append(but);
+			let img = document.createElement("img");
+			img.setAttribute("src", PASS_IMG);
+			but.appendChild(img);
+
+			let a = document.createElement("a");
+			a.textContent = "Schieben";
+			but.appendChild(a);
+
+			passmisere.appendChild(but);
 		}
 	}
 
@@ -198,10 +234,11 @@ export class UI {
 			let normal = this.game.legal_announcement(pt, false, undefined);
 			let misere = this.game.legal_announcement(pt, true, undefined);
 
-			let ele = announceWindow.find(`#pt${id}`);
-
-			ele.toggleClass("NormalHide", !normal);
-			ele.toggleClass("MisereHide", !misere);
+			let ele = announceWindow.querySelector(`#pt${id}`) as HTMLElement;
+			if (ele) {
+				ele.classList.toggle("NormalHide", !normal);
+				ele.classList.toggle("MisereHide", !misere);
+			}
 		}
 
 		let ann = this.game.setting.announce;
@@ -209,17 +246,18 @@ export class UI {
 			let num_jokers = ann.Onetime.jokers.length;
 
 			for (let i = 0; i < num_jokers; ++i) {
-				let ele = announceWindow.find(`#joker${i}`);
-				let legal = this.game.joker_legal(i);
-
-				ele.vis(legal);
+				let ele = announceWindow.querySelector(`#joker${i}`) as HTMLElement;
+				if (ele) {
+					let legal = this.game.joker_legal(i);
+					setVisibility(ele, legal);
+				}
 			}
 		}
 	}
 
 	setupSummary() {
-		$("#closeSummary").click(() => {
-			$("#roundWindow").css("display", "none");
+		document.getElementById("closeSummary")?.addEventListener("click", () => {
+			document.getElementById("roundWindow")!.style.display = "none";
 
 			if (!this.game.should_end()) this.updateRound();
 			this.updatePoints();
@@ -235,17 +273,20 @@ export class UI {
 	}
 
 	setupBiding(callback: (bid: number) => void) {
-		$("#bidButton").click(() => {
-			let val = Number($("#bidInput").val());
+		document.getElementById("bidButton")?.addEventListener("click", () => {
+			let input = document.getElementById("bidInput") as HTMLInputElement;
+			let val = Number(input.value);
 			if (isNaN(val)) return;
 
-			let team = this.game.players[this.player_id].team_id;
-			if (val < this.game.teams[team].target) return;
+			const team = this.game.players[this.player_id].team_id;
+			const target = this.game.teams[team].target;
+
+			if (target && val < target) return;
 			if (I32_MAX < val) return;
 
 			callback(val);
 
-			$("#bidWindow").css("display", "none");
+			document.getElementById("bidWindow")!.style.display = "none";
 		});
 	}
 
@@ -253,9 +294,9 @@ export class UI {
 	setupShowButton(callback: (show: Show) => void) {
 		let infoMessage = (msg: string) => this.players.setMessage(msg, this.player_id, 2000);
 
-		let showButton = $("#showButton");
+		let showButton = document.getElementById("showButton")!;
 
-		showButton.click(() => {
+		showButton.addEventListener("click", () => {
 			if (this.hand.selecting) {
 				let cards = this.hand.get_selected();
 				let shows = extract_shows(cards);
@@ -296,11 +337,11 @@ export class UI {
 
 			if (this.hand.selectMode()) {
 				this.hand.setLegality(() => true);
-				showButton.text("Fertig");
+				showButton.textContent = "Fertig";
 			} else {
 				let cardset = Cardset.from_list(this.hand.getCards());
 				this.hand.setLegality((card: Card) => this.game.is_legal_card(cardset, card));
-				showButton.text("Weisen");
+				showButton.textContent = "Weisen";
 			}
 		});
 	}
@@ -310,42 +351,65 @@ export class UI {
 		let setting = this.game.setting;
 
 		let end = setting.end_condition;
+		let gameTitle = document.getElementById("gameTitle")!;
+		gameTitle.innerHTML = "";
 		if (end === "None") {
-			$("#gameTitle").text("Jass");
+			gameTitle.textContent = "Jass";
 		} else {
-			if ("Points" in end) $("#gameTitle").text("Punkte " + end.Points);
+			if ("Points" in end) gameTitle.textContent = "Punkte " + end.Points;
 			if ("Rounds" in end) {
-				$("#gameTitle")
-					.append($("<span>").text("Runde "))
-					.append($("<span>").attr("text", "game_rounds"))
-					.append($("<span>").text("/" + end.Rounds));
+				let s1 = document.createElement("span");
+				s1.textContent = "Runde ";
+				let s2 = document.createElement("span");
+				s2.setAttribute("text", "game_rounds");
+				let s3 = document.createElement("span");
+				s3.textContent = "/" + end.Rounds;
+				gameTitle.appendChild(s1);
+				gameTitle.appendChild(s2);
+				gameTitle.appendChild(s3);
 			}
 		}
 
 		// Create an entry for each team
-		$("#gameTeams").html("");
+		let gameTeams = document.getElementById("gameTeams")!;
+		gameTeams.innerHTML = "";
 		for (let team = 0; team < num_teams; team++) {
 			let plrs = this.game.get_players_of_team(team);
 
-			let ele = $("<div>");
+			let ele = document.createElement("div");
 
 			for (const [i, pid] of plrs.entries()) {
-				ele.append($(`<span text="short_player${pid}">???</span>`));
-				if (i + 1 < plrs.length) ele.append($("<span>").text(" + "));
+				let s = document.createElement("span");
+				s.setAttribute("text", `short_player${pid}`);
+				s.textContent = "???";
+				ele.appendChild(s);
+				if (i + 1 < plrs.length) {
+					let plus = document.createElement("span");
+					plus.textContent = " + ";
+					ele.appendChild(plus);
+				}
 			}
 
-			ele.append($("<span>").text(": "));
-			ele.append($("<span>0</span>").attr("text", `points_team${team}`));
+			let colon = document.createElement("span");
+			colon.textContent = ": ";
+			ele.appendChild(colon);
 
-			let gainpoints = $(`<span> (<span text="gainpoints_team${team}"></span>)</span>`);
-			ele.append(gainpoints);
+			let pts = document.createElement("span");
+			pts.textContent = "0";
+			pts.setAttribute("text", `points_team${team}`);
+			ele.appendChild(pts);
+
+			let gainpoints = document.createElement("span");
+			gainpoints.innerHTML = ` (<span text="gainpoints_team${team}"></span>)`;
+			ele.appendChild(gainpoints);
 
 			if (must_bid(setting)) {
-				let bid = $(`<span> [<span text="target_team${team}"></span>]</span>`);
-				ele.append(bid);
+				let bid = document.createElement("span");
+				bid.innerHTML = ` [<span text="target_team${team}"></span>]`;
+				ele.appendChild(bid);
 			}
 
-			$("#gameTeams").append(ele);
+			gameTeams.appendChild(ele);
 		}
 	}
 
@@ -357,15 +421,17 @@ export class UI {
 		let ele = show_to_ele(show);
 		let showstr = JSON.stringify(show);
 
-		$("#showqueue").append(ele);
+		document.getElementById("showqueue")?.appendChild(ele);
 		this.shown.add(showstr);
 	}
 
 	setShowMessage(shows: Show[], plr: PlayerID) {
-		let rows = $("<div>").css("display", "flex").css("flex-direction", "column");
+		let rows = document.createElement("div");
+		rows.style.display = "flex";
+		rows.style.flexDirection = "column";
 
 		// Display each show on a new row
-		for (let show of shows) rows.append(show_to_ele(show));
+		for (let show of shows) rows.appendChild(show_to_ele(show));
 
 		// Display with longer delay
 		this.players.setMessage(rows, plr, 15000);
@@ -382,19 +448,20 @@ export class UI {
 
 		this.updateAnnounce();
 
-		announceWindow.removeClass("Misere");
-		announceWindow.removeClass("Joker");
+		announceWindow.classList.remove("Misere");
+		announceWindow.classList.remove("Joker");
 		this.joker_id = undefined;
 
-		announceWindow.find("#passButton").vis(can_pass);
-		announceWindow.css("display", "block");
+		let passButton = announceWindow.querySelector("#passButton") as HTMLElement;
+		if (passButton) setVisibility(passButton, can_pass);
+		announceWindow.style.display = "block";
 	}
 	closeAnnounceWindow() {
-		announceWindow.css("display", "none");
+		announceWindow.style.display = "none";
 	}
 
 	openSummary() {
-		$("#roundWindow").css("display", "block");
+		document.getElementById("roundWindow")!.style.display = "block";
 	}
 
 	openEndwindow() {
@@ -402,9 +469,9 @@ export class UI {
 		this.updateCurrent(undefined);
 
 		let teams = this.game.rank_teams();
-		let container = $("#endTeams");
+		let container = document.getElementById("endTeams")!;
 
-		container.html("");
+		container.innerHTML = "";
 
 		for (let i = 0; i < teams.length; ++i) {
 			let team_id = teams[i];
@@ -414,31 +481,35 @@ export class UI {
 			let plr_ids = Array.from(this.game.get_players_of_team(team_id));
 
 			// Update the title
-			if (plr_ids.includes(this.player_id)) $("#endResult").text("Du bist " + place + ". Platz!");
+			if (plr_ids.includes(this.player_id)) {
+				let endResult = document.getElementById("endResult");
+				if (endResult) endResult.textContent = "Du bist " + place + ". Platz!";
+			}
 
 			let name = plr_ids.map((pid) => this.player_names.get(pid) || "???").join(", ");
 			let title = place + ". " + name + " (" + points + ")";
 
-			let ele = $("<h" + place + ">").text(title);
-			container.append(ele);
+			let ele = document.createElement("h" + place);
+			ele.textContent = title;
+			container.appendChild(ele);
 		}
 
-		$("#endWindow").css("display", "flex");
+		document.getElementById("endWindow")!.style.display = "flex";
 	}
 
 	openBidWindow(value: number = 0) {
-		let bidWindow = $("#bidWindow");
+		let bidWindow = document.getElementById("bidWindow")!;
 
-		let input = bidWindow.find("#bidInput");
-		input.val(value);
+		let input = bidWindow.querySelector("#bidInput") as HTMLInputElement;
+		input.value = String(value);
 
-		bidWindow.css("display", "block");
+		bidWindow.style.display = "block";
 	}
 
 	// Update methods (only updates the UI)
 
 	updateSummary() {
-		roundSummary.html("");
+		roundSummary.innerHTML = "";
 
 		let last_team = this.game.players[this.game.current_player].team_id;
 		let match_team = undefined;
@@ -461,33 +532,41 @@ export class UI {
 			let plr_id = Array.from(this.game.get_players_of_team(team_id));
 			let plrs = plr_id.map((id) => this.player_names.get(id)?.substring(0, 3) || "???");
 
-			let ele = $(`
-<div class="SummaryTeam">
-<div class="SummaryStats">
-<div style="font-size: 2em;" id="names"></div>
-<div><a style="float: left;">Beginn</a> <a style="float: right;">${bef}</a></div>
-<div id="mods"></div>
-<div>----------</div>
-<div style="font-size: 1.5em;">
-<a style="float: left;">Endstand</a> <a style="float: right;" id="result"></a></div>
-</div>
-</div>`);
+			let ele = document.createElement("div");
+			ele.className = "SummaryTeam";
+			ele.innerHTML = `
+				<div class="SummaryStats">
+					<div style="font-size: 2em;" class="names"></div>
+					<div><a style="float: left;">Beginn</a> <a style="float: right;">${bef}</a></div>
+					<div class="mods"></div>
+					<div>----------</div>
+					<div style="font-size: 1.5em;">
+						<a style="float: left;">Endstand</a> <a style="float: right;" class="result"></a>
+					</div>
+				</div>
+			`;
 
-			ele.find("#names").text(plrs.join(" & "));
+			ele.querySelector(".names")!.textContent = plrs.join(" & ");
 
 			let ele_gain = (title: string, points: number | string) => {
-				let title_a = $("<a>").css("float", "left").text(title);
-				let plus = ["", "+"][+(typeof points === "number" && points > 0)];
-				let points_a = $("<a>")
-					.css("float", "right")
-					.text(plus + points);
+				let row = document.createElement("div");
+				let title_a = document.createElement("a");
+				title_a.style.float = "left";
+				title_a.textContent = title;
 
-				return $("<div>").append(title_a).append(points_a);
+				let plus = ["", "+"][+(typeof points === "number" && points > 0)];
+				let points_a = document.createElement("a");
+				points_a.style.float = "right";
+				points_a.textContent = plus + points;
+
+				row.appendChild(title_a);
+				row.appendChild(points_a);
+				return row;
 			};
 
 			let evaltype = this.game.setting.point_eval;
 
-			let mods = ele.find("#mods");
+			let mods = ele.querySelector(".mods")!;
 
 			let list: [string, number, boolean][] = [];
 
@@ -522,12 +601,12 @@ export class UI {
 				let total = 0;
 				let diff_total = 0;
 
-				for (let ele of list) {
-					let [ident, points, in_diff] = ele;
+				for (let item of list) {
+					let [ident, points, in_diff] = item;
 
 					if (points === 0) continue;
 
-					mods.append(ele_gain(ident, points));
+					mods.appendChild(ele_gain(ident, points));
 
 					if (in_diff) diff_total += points;
 					else total += points;
@@ -548,36 +627,37 @@ export class UI {
 
 					let extra_win = diff == 0 && (team.won.len() != 0 || !data.needs_win);
 					if (extra_win) {
-						mods.append(ele_gain("Extrapunkte", data.zero_diff_points));
+						mods.appendChild(ele_gain("Extrapunkte", data.zero_diff_points));
 						after += data.zero_diff_points;
 					}
 
 					let text = `| ${diff_total}-${team.target} | = ${diff}`;
-					mods.append(ele_gain("Differenz", text));
+					mods.appendChild(ele_gain("Differenz", text));
 				}
 
-				ele.find("#result").text(after);
+				ele.querySelector(".result")!.textContent = String(after);
 			} else {
-				ele.find("#result").text(bef);
+				ele.querySelector(".result")!.textContent = String(bef);
 			}
 
-			let cardlist = $("<div>").addClass("SummaryCards");
+			let cardlist = document.createElement("div");
+			cardlist.classList.add("SummaryCards");
 
 			// TODO remove these magic numbers
 			for (let color = 0; color < 4; color++) {
-				let div = $("<div>");
+				let div = document.createElement("div");
 				for (let num = 0; num < 9; num++) {
 					let card = { color: color, number: num } as Card;
-					let ele = get_card_ele(card);
+					let cardEle = get_card_ele(card);
 
-					if (!team.won.contains(card)) ele.css("filter", "brightness(50%)");
-					div.append(ele);
+					if (!team.won.contains(card)) cardEle.style.filter = "brightness(50%)";
+					div.appendChild(cardEle);
 				}
-				cardlist.append(div);
+				cardlist.appendChild(div);
 			}
-			ele.append(cardlist);
+			ele.appendChild(cardlist);
 
-			roundSummary.append(ele);
+			roundSummary.appendChild(ele);
 		}
 	}
 
@@ -587,8 +667,12 @@ export class UI {
 		let pname = this.player_names.get(player_id) || "";
 		let shortname = pname.substring(0, 3) || "???";
 
-		$(`*[text="player${player_id}"]`).text(pname);
-		$(`*[text="short_player${player_id}"]`).text(shortname);
+		document
+			.querySelectorAll(`*[text="player${player_id}"]`)
+			.forEach((el) => (el.textContent = pname));
+		document
+			.querySelectorAll(`*[text="short_player${player_id}"]`)
+			.forEach((el) => (el.textContent = shortname));
 	}
 
 	updateNames() {
@@ -612,15 +696,25 @@ export class UI {
 		this.game.teams.map((team, idx) => {
 			let gain = team.won_points + team.show_points + team.marriage_points;
 
-			$(`*[text="points_team${idx}"]`).text(team.points);
-			$(`*[text="wonpoints_team${idx}"]`).text(team.won_points);
-			$(`*[text="showpoints_team${idx}"]`).text(team.show_points);
-			$(`*[text="gainpoints_team${idx}"]`).text(gain);
+			document
+				.querySelectorAll(`*[text="points_team${idx}"]`)
+				.forEach((el) => (el.textContent = String(team.points)));
+			document
+				.querySelectorAll(`*[text="wonpoints_team${idx}"]`)
+				.forEach((el) => (el.textContent = String(team.won_points)));
+			document
+				.querySelectorAll(`*[text="showpoints_team${idx}"]`)
+				.forEach((el) => (el.textContent = String(team.show_points)));
+			document
+				.querySelectorAll(`*[text="gainpoints_team${idx}"]`)
+				.forEach((el) => (el.textContent = String(gain)));
 
 			let target = team.target;
 			if (target == I32_MIN) target = 0;
 
-			$(`*[text="target_team${idx}"]`).text(target);
+			document
+				.querySelectorAll(`*[text="target_team${idx}"]`)
+				.forEach((el) => (el.textContent = String(target)));
 		});
 	}
 
@@ -655,14 +749,16 @@ export class UI {
 			this.hand.setLegality((card: Card) => this.game.is_legal_card(cardset, card));
 
 			let can_show = this.game.get_turn() == 0 && this.game.setting.allow_shows;
-			if (can_show) $("#showButton").css("display", "block");
-			else $("#showButton").css("display", "none");
+			let showButton = document.getElementById("showButton")!;
+			if (can_show) showButton.style.display = "block";
+			else showButton.style.display = "none";
 
-			$("#showqueue").html("");
-			$("#turnindicator").css("display", "block");
+			let showqueue = document.getElementById("showqueue")!;
+			showqueue.innerHTML = "";
+			document.getElementById("turnindicator")!.style.display = "block";
 		} else {
-			$("#turnindicator").css("display", "none");
-			$("#showButton").css("display", "none");
+			document.getElementById("turnindicator")!.style.display = "none";
+			document.getElementById("showButton")!.style.display = "none";
 			this.hand.setIllegal();
 		}
 	}
@@ -695,31 +791,50 @@ export class UI {
 			title = `${title} (${mult}x)`;
 		}
 
-		$("#namePT").text(title).vis(announced).attr("text", `pt${pt_id}`);
-		$("#roundPT").vis(announced);
+		let namePT = document.getElementById("namePT")!;
+		namePT.textContent = title;
+		setVisibility(namePT, announced);
+		namePT.setAttribute("text", `pt${pt_id}`);
+
+		let roundPT = document.getElementById("roundPT")!;
+		setVisibility(roundPT, announced);
 
 		let src = get_pt_img_path(ruleset.playtype);
-		if (src) $("#roundPT").attr("src", src).vis(announced).attr("imgsrc", `pt${pt_id}`);
+		if (src) {
+			roundPT.setAttribute("src", src);
+			setVisibility(roundPT, announced);
+			roundPT.setAttribute("imgsrc", `pt${pt_id}`);
+		}
 
 		let hasRT = !objEquals(ruleset.playtype, ruleset.active);
-		let rt = $("#roundRT").vis(hasRT && announced);
+		let rt = document.getElementById("roundRT")!;
+		setVisibility(rt, hasRT && announced);
 
 		// Handle Ruletype (if it differs the playtype)
 		let RTsrc = get_pt_img_path(ruleset.active);
-		if (RTsrc && hasRT) rt.attr("src", RTsrc).attr("imgsrc", `pt${rt_id}`);
+		if (RTsrc && hasRT) {
+			rt.setAttribute("src", RTsrc);
+			rt.setAttribute("imgsrc", `pt${rt_id}`);
+		}
 
 		// Handle Misere/Pass
-		$("#roundMisere").vis(ruleset.misere && announced);
-		$("#roundDetails")
-			.toggleClass("Joker", typeof joker === "number")
-			.toggleClass("Misere", ruleset.misere);
-		$("#roundPass").vis(passes > 0);
+		let roundMisere = document.getElementById("roundMisere")!;
+		setVisibility(roundMisere, ruleset.misere && announced);
+
+		let roundDetails = document.getElementById("roundDetails")!;
+		roundDetails.classList.toggle("Joker", typeof joker === "number");
+		roundDetails.classList.toggle("Misere", ruleset.misere);
+
+		let roundPass = document.getElementById("roundPass")!;
+		setVisibility(roundPass, passes > 0);
 	}
 
 	updateRound() {
 		if (this.lock_updates) return;
 
-		$('*[text="game_rounds"]').text(this.game.round + 1);
+		document
+			.querySelectorAll('*[text="game_rounds"]')
+			.forEach((el) => (el.textContent = String(this.game.round + 1)));
 	}
 
 	updateCurrent(player_id?: PlayerID) {
@@ -728,17 +843,17 @@ export class UI {
 	}
 
 	showInfo(info?: string) {
-		$("#infoWindow").text(info);
+		let infoWindow = document.getElementById("infoWindow")!;
+		infoWindow.textContent = info || "";
 	}
 
 	is_window_open(): boolean {
-		let iter = $(".Window").map((_, ele) => {
-			return $(ele).css("display") != "none";
+		let open = false;
+		document.querySelectorAll(".Window").forEach((ele) => {
+			if (getComputedStyle(ele).display !== "none") {
+				open = true;
+			}
 		});
-
-		for (let ele of iter) {
-			if (ele) return true;
-		}
-		return false;
+		return open;
 	}
 }

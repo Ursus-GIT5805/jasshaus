@@ -29,10 +29,10 @@ export function card_img_path(card: Card): string {
 	return `img/${card_lang}/${card.color}${card.number}.png`;
 }
 
-export function get_card_ele(card: Card): JQuery<HTMLElement> {
-	let img = $("<img>")
-		.attr("imgsrc", "card" + get_card_id(card))
-		.attr("src", card_img_path(card));
+export function get_card_ele(card: Card): HTMLElement {
+	let img = document.createElement("img");
+	img.setAttribute("imgsrc", "card" + get_card_id(card));
+	img.setAttribute("src", card_img_path(card));
 	return img;
 }
 
@@ -169,14 +169,15 @@ export function get_pt_img_path(pt: Playtype): undefined | string {
 }
 
 /// Returns an element with the given show
-export function show_to_ele(show: Show) {
-	let row = $('<div class="Show">')
-		.css("display", "flex")
-		.css("flex-direction", "row")
-		.css("flex-wrap", "nowrap");
+export function show_to_ele(show: Show): HTMLElement {
+	let row = document.createElement("div");
+	row.classList.add("Show");
+	row.style.display = "flex";
+	row.style.flexDirection = "row";
+	row.style.flexWrap = "nowrap";
 
 	let cards = show_to_cards(show);
-	for (let card of cards) row.append(get_card_ele(card));
+	for (let card of cards) row.appendChild(get_card_ele(card));
 
 	return row;
 }

@@ -37,3 +37,9 @@ export function determine_ws_url(port: number): string {
 	}
 	return `wss://${location.host}/ws`;
 }
+
+export function getEle<T extends HTMLElement>(id: string): T {
+	const out = document.getElementById(id);
+	if (out === null) throw new Error(`Element '${id}' is null`);
+	return out as T;
+}

@@ -6,61 +6,91 @@ export class CirclePlayer {
 	players = new Map<ClientID, PlayerID>();
 	click_callback?: (plr: PlayerID) => void;
 
-	setMessage(msg: string | JQuery<HTMLElement>, plr_id: PlayerID, delay: number = 6000) {
-		if (typeof msg === "string") msg = $("<span>").text(msg);
+	setMessage(msg: string | HTMLElement, plr_id: PlayerID, delay: number = 6000) {
+		if (typeof msg === "string") {
+			let ele = document.createElement("span");
+			ele.textContent = msg;
+			msg = ele;
+		}
 
-		let div = $('<div class="PlayerMSG">').append(msg);
+		let div = document.createElement("div");
+		div.classList.add("PlayerMSG");
+		div.append(msg);
+		div.addEventListener("click", () => div.remove());
 
-		div.click(() => div.remove());
 		if (delay > 0) setTimeout(() => div.remove(), delay);
 
-		let parent = $(`#wrapper_player${plr_id}`);
+		const parent = document.getElementById(`wrapper_player${plr_id}`);
 
-		if (parent.length == 0) $("body").append(div);
-		else parent.append(div);
+		if (parent !== null) {
+			if (parent.children.length == 0) document.documentElement.append(div);
+			else parent.append(div);
+		}
 	}
 
 	setCurrent(plr: undefined | PlayerID) {
-		if (this.curplr !== undefined) $(`#player${this.curplr}`).removeClass("Current");
-		if (plr !== undefined) $(`#player${plr}`).addClass("Current");
+		if (this.curplr !== undefined) {
+			document.getElementById(`player${this.curplr}`)?.classList.remove("Current");
+		}
+
+		if (plr !== undefined) {
+			document.getElementById(`player${plr}`)?.classList.add("Current");
+		}
 		this.curplr = plr;
 	}
 
 	toggleClass(st: string, plr: PlayerID, state?: boolean) {
-		$(`#player${plr}`).toggleClass(st, state);
+		let el = document.getElementById(`player${plr}`);
+		if (el) {
+			if (state !== undefined) {
+				el.classList.toggle(st, state);
+			} else {
+				el.classList.toggle(st);
+			}
+		}
 	}
 
-	addEle(ele: JQuery<HTMLElement>, plr: PlayerID) {
-		$(`#wrapper_player${plr}`).append(ele);
+	addEle(ele: HTMLElement, plr: PlayerID) {
+		document.getElementById(`wrapper_player${plr}`)?.appendChild(ele);
 	}
 
 	// ---
 
 	oninit(client_id: ClientID, player_id: PlayerID, num_players: number) {
-		$("body")
-			.append($("<div>").attr("id", "pright"))
-			.append($("<div>").attr("id", "pup"))
-			.append($("<div>").attr("id", "pleft"));
+		let pright = document.createElement("div");
+		pright.setAttribute("id", "pright");
+		let pup = document.createElement("div");
+		pup.setAttribute("id", "pup");
+		let pleft = document.createElement("div");
+		pleft.setAttribute("id", "pleft");
+
+		document.body.appendChild(pright);
+		document.body.appendChild(pup);
+		document.body.appendChild(pleft);
 
 		let shift = player_id;
 		for (let i = 1; i < num_players; ++i) {
 			let id = (shift + i) % num_players;
 
-			let container = $('<div class="PlayerContainer">').attr("id", `wrapper_player${id}`);
+			let container = document.createElement("div");
+			container.classList.add("PlayerContainer");
+			container.setAttribute("id", `wrapper_player${id}`);
 
-			let name = $("<div>")
-				.attr("id", `player${id}`)
-				.attr("text", `player${id}`)
-				.addClass("Player")
-				.click(() => this.click_callback?.(id));
+			let name = document.createElement("div");
+			name.setAttribute("id", `player${id}`);
+			name.setAttribute("text", `player${id}`);
+			name.classList.add("Player");
+			name.addEventListener("click", () => this.click_callback?.(id));
 
-			let indicators = $('<div class="IndicatorRow">');
+			let indicators = document.createElement("div");
+			indicators.classList.add("IndicatorRow");
 
-			container.append(name).append(indicators);
+			container.appendChild(name);
+			container.appendChild(indicators);
 
-			if (i < num_players / 3) $("#pright").append(container);
-			else if (i < (num_players / 3) * 2) $("#pup").append(container);
-			else if (i < num_players) $("#pleft").append(container);
+			if (i < num_players / 3) pright.appendChild(container);
+			else if (i < (num_players / 3) * 2) pup.appendChild(container);
+			else if (i < num_players) pleft.appendChild(container);
 		}
 
 		this.players.set(client_id, player_id);
@@ -69,7 +99,8 @@ export class CirclePlayer {
 	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {
 		this.players.set(client_id, player_id);
 
-		$(`#player${player_id}`).text(data.name);
+		let el = document.getElementById(`player${player_id}`);
+		if (el) el.textContent = data.name;
 
 		let choices = ["Hi", "Greetings", "Hello there", "Hello"];
 		let index = Math.floor(Math.random() * choices.length);
@@ -82,12 +113,12 @@ export class CirclePlayer {
 		if (plr === undefined) return;
 
 		this.players.delete(client_id);
-		$(`#player${plr}`).text("");
+		let el = document.getElementById(`player${plr}`);
+		if (el) el.textContent = "";
 	}
 
 	onchatmessage(msg: string, client_id: ClientID) {
 		let plr = this.players.get(client_id);
-		2;
 		if (plr !== undefined) this.setMessage(msg, plr);
 	}
 }

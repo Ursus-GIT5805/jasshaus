@@ -16,7 +16,7 @@ export enum MessageType {
 
 export class CommHandler extends PeerHandler<CommClientData> {
 	setting: ClientSetting;
-	chat: undefined | JQuery<HTMLElement> = undefined;
+	chat: undefined | HTMLElement = undefined;
 
 	constructor(setting: ClientSetting) {
 		super();
@@ -38,11 +38,19 @@ export class CommHandler extends PeerHandler<CommClientData> {
 		let name = client.name;
 		let shortname = client.getShortName();
 
-		$('*[text="clientName' + client_id + '"]').text(name);
-		$('*[text="player' + pid + '"]').text(name);
+		document.querySelectorAll('*[text="clientName' + client_id + '"]').forEach((el) => {
+			el.textContent = name;
+		});
+		document.querySelectorAll('*[text="player' + pid + '"]').forEach((el) => {
+			el.textContent = name;
+		});
 
-		$('*[text="short_clientName' + client_id + '"]').text(shortname);
-		$('*[text="short_player' + pid + '"]').text(shortname);
+		document.querySelectorAll('*[text="short_clientName' + client_id + '"]').forEach((el) => {
+			el.textContent = shortname;
+		});
+		document.querySelectorAll('*[text="short_player' + pid + '"]').forEach((el) => {
+			el.textContent = shortname;
+		});
 	}
 
 	displayClientNames() {
@@ -50,68 +58,78 @@ export class CommHandler extends PeerHandler<CommClientData> {
 	}
 
 	initChat(onMessageCallback: (msg: string) => void) {
-		let chat = $(`<div id="chatWindow">
-                       <div id="chatClose">Close</div>
-                       <div id="chat">
-                        <input id="chatInput" placeholder="Input"/>
-                        <div id="chatHistory"></div>
-                       </div>
-                       <div id="playerSettings"></div>
-                      </div>`);
+		let chat = document.createElement("div");
+		chat.id = "chatWindow";
+		chat.innerHTML = `
+			<div id="chatClose">Close</div>
+			<div id="chat">
+				<input id="chatInput" placeholder="Input"/>
+				<div id="chatHistory"></div>
+			</div>
+			<div id="playerSettings"></div>
+		`;
 
-		let input = chat.find("#chatInput");
+		let input = chat.querySelector("#chatInput") as HTMLInputElement;
 
 		window.addEventListener("keydown", (e) => {
-			if (chat.css("display") == "none") {
-				if (e.which == 84) this.toggleChat(); // on 't', open chat
+			if (getComputedStyle(chat).display === "none") {
+				if (e.key === "t" || e.keyCode === 84) this.toggleChat(); // on 't', open chat
 			} else {
-				if (e.which == 27)
+				if (e.key === "Escape" || e.keyCode === 27)
 					this.toggleChat(); // on 'escape', close chat
 				else input.focus();
 			}
 		});
 
-		chat.find("#chatClose").click((_) => this.toggleChat());
+		chat.querySelector("#chatClose")?.addEventListener("click", (_) => this.toggleChat());
 
-		input.keydown((e) => {
+		input.addEventListener("keydown", (e) => {
 			// If enter is pressed
-			if (e.which == 13) {
+			if (e.key === "Enter" || e.keyCode === 13) {
 				if (e.ctrlKey) return;
-				let text = input.val();
+				let text = input.value;
 
 				if (typeof text === "string") {
 					if (text.length > 0) onMessageCallback(text);
 				}
-				input.val("");
+				input.value = "";
 			}
 		});
 
 		this.chat = chat;
-		$("body").append(this.chat);
+		document.body.appendChild(this.chat);
 
 		this.chatMessage(MessageType.System, "This is the chat. Be respectful!");
 	}
 
 	// ---
 
-	chatMessage(type: MessageType, msg: JQuery<HTMLElement> | string) {
-		let div = null;
+	chatMessage(type: MessageType, msg: HTMLElement | string) {
+		let div: HTMLElement;
 
-		if (typeof msg === "string") div = $("<div>").addClass(type).text(msg);
-		else div = msg;
+		if (typeof msg === "string") {
+			div = document.createElement("div");
+			div.classList.add(type);
+			div.textContent = msg;
+		} else {
+			div = msg;
+		}
 
 		if (this.chat) {
-			let history = $("#chatHistory");
-			history.append(div).scrollTop(history.height() || 0);
+			let history = document.getElementById("chatHistory");
+			if (history) {
+				history.appendChild(div);
+				history.scrollTop = history.scrollHeight;
+			}
 		}
 	}
 
 	toggleChat() {
 		if (this.chat === undefined) return;
 
-		let visible = this.chat.css("display") !== "none";
+		let visible = getComputedStyle(this.chat).display !== "none";
 		let style = ["flex", "none"][+visible];
-		this.chat.css("display", style);
+		this.chat.style.display = style;
 	}
 
 	// ---
@@ -121,39 +139,42 @@ export class CommHandler extends PeerHandler<CommClientData> {
 
 		if (!this.chat || !rtc) return;
 
-		let audio = $("<audio>");
+		let audio = document.createElement("audio");
+		audio.srcObject = rtc.stream;
+		audio.autoplay = true;
+		audio.volume = 0.5;
 
-		let ele = audio[0] as HTMLAudioElement;
-		ele.srcObject = rtc.stream;
-		ele.autoplay = true;
-		ele.volume = 0.5;
+		let vol = document.createElement("input") as HTMLInputElement;
+		vol.type = "range";
+		vol.min = "0";
+		vol.max = "100";
+		vol.value = "50";
+		vol.addEventListener("change", (_) => (audio.volume = parseFloat(vol.value) / 100));
 
-		let vol = $('<input type="range" min="0" max="100" value="50">');
-		vol.change((_) => (ele.volume = (vol.val() as number) / 100));
-
-		this.chat
-			.find("#clientSettings" + client_id)
-			.append(vol)
-			.append(audio);
+		let clientSettings = this.chat.querySelector("#clientSettings" + client_id);
+		if (clientSettings) {
+			clientSettings.appendChild(vol);
+			clientSettings.appendChild(audio);
+		}
 	}
 
 	createChatbutton() {
-		return $("<img>")
-			.attr("src", "img/chat.svg")
-			.addClass("ActionButton")
-			.click(() => this.toggleChat());
+		let img = document.createElement("img");
+		img.src = "img/chat.svg";
+		img.classList.add("ActionButton");
+		img.addEventListener("click", () => this.toggleChat());
+		return img;
 	}
 
 	createMicbutton() {
-		let ele = $("<img>")
-			.attr("src", "img/mic.svg")
-			.addClass("ActionButton")
-			.addClass("Active")
-			.click(() => {
-				ele.toggleClass("Active");
-				let active: boolean = ele.hasClass("Active");
-				if (this.rtc) this.rtc.stream.getAudioTracks()[0].enabled = active;
-			});
+		let ele = document.createElement("img");
+		ele.src = "img/mic.svg";
+		ele.classList.add("ActionButton", "Active");
+		ele.addEventListener("click", () => {
+			ele.classList.toggle("Active");
+			let active: boolean = ele.classList.contains("Active");
+			if (this.rtc) this.rtc.stream.getAudioTracks()[0].enabled = active;
+		});
 
 		return ele;
 	}
@@ -168,18 +189,28 @@ export class CommHandler extends PeerHandler<CommClientData> {
 		super.onclient(data, client_id, player_id);
 
 		if (this.chat) {
-			let entry = $("<div>").addClass("playerSettingsEntry");
-			entry.attr("id", `clientSettings${client_id}`);
-			entry.append($("<h1>").attr("text", `clientSettings${client_id}`).text(data.name));
+			let entry = document.createElement("div");
+			entry.classList.add("playerSettingsEntry");
+			entry.id = `clientSettings${client_id}`;
 
-			let mutediv = $("<div><a>Muted: </a></div>");
-			let box = $('<input type="checkbox"/>');
+			let h1 = document.createElement("h1");
+			h1.setAttribute("text", `clientSettings${client_id}`);
+			h1.textContent = data.name;
+			entry.appendChild(h1);
 
-			box.change((_) => {
+			let mutediv = document.createElement("div");
+			let a = document.createElement("a");
+			a.textContent = "Muted: ";
+			mutediv.appendChild(a);
+
+			let box = document.createElement("input") as HTMLInputElement;
+			box.type = "checkbox";
+
+			box.addEventListener("change", (_) => {
 				let client = this.clients.get(client_id);
 				if (client === undefined) return;
 
-				let mute = box.is(":checked");
+				let mute = box.checked;
 				if (client.data) client.data.muted = mute;
 
 				let mut = ["unmuted", "muted"][+mute];
@@ -191,12 +222,12 @@ export class CommHandler extends PeerHandler<CommClientData> {
 			if (this.setting.mute_players) {
 				let client = this.clients.get(client_id);
 				if (client?.data) client.data.muted = true;
-				box.attr("checked", "true");
+				box.checked = true;
 			}
-			mutediv.append(box);
-			entry.append(mutediv);
+			mutediv.appendChild(box);
+			entry.appendChild(mutediv);
 
-			this.chat.find("#playerSettings").append(entry);
+			this.chat.querySelector("#playerSettings")?.appendChild(entry);
 		}
 
 		this.displayClientName(client_id);
@@ -204,7 +235,9 @@ export class CommHandler extends PeerHandler<CommClientData> {
 
 	onclientleave(client_id: ClientID) {
 		super.onclientleave(client_id);
-		if (this.chat) this.chat.find("#clientSettings" + client_id).remove();
+		if (this.chat) {
+			this.chat.querySelector("#clientSettings" + client_id)?.remove();
+		}
 	}
 
 	onchatmessage(msg: string, client_id: ClientID) {

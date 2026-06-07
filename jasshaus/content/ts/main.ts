@@ -1,5 +1,5 @@
 import { Main } from "./game.js";
-import { determine_ws_url, DEV_MODE, ROOM_ID } from "./utility.js";
+import { determine_ws_url, DEV_MODE, ROOM_ID, getEle } from "./utility.js";
 import { set_card_skin } from "./jass.js";
 import { ClientSetting, get_client_settings } from "./clientsetting.js";
 import {
@@ -14,7 +14,10 @@ const WS_URL = `${determine_ws_url(7999)}/${ROOM_ID}`;
 
 // ---
 
-const SettingWindow = $("#settingsWindow");
+const Settings = getEle("settings");
+const SettingWindow = getEle("settingsWindow");
+const BottomLeftButtons = getEle("botleftbuttons");
+const BottomRightButtons = getEle("botrightbuttons");
 
 function setupSettings() {
 	let form = get_setting_form();
@@ -23,23 +26,24 @@ function setupSettings() {
 	let setting = get_jass_settings();
 	set_card_skin(setting["card_skin"]);
 
-	$("#settings").append(form.ele);
+	Settings.append(form.ele);
 	window.onbeforeunload = () => save_jass_setting(form.get());
 
 	let toggle = () => {
-		let visible = SettingWindow.css("display") != "none";
-		let style = ["flex", "none"][+visible];
-		SettingWindow.css("display", style);
+		const visible = SettingWindow.style.display != "none";
+		const style = ["flex", "none"][+visible];
+		SettingWindow.style.display = style;
 	};
 
-	let button = $("<img>")
-		.attr("src", "img/settings.svg")
-		.addClass("ActionButton")
-		.click(toggle);
+	let button = document.createElement("img");
+	button.src = "img/settings.svg";
+	button.classList.add("ActionButton");
+	button.addEventListener("click", toggle);
 
-	SettingWindow.find("#closeSettings").click(toggle);
+	let close = SettingWindow.querySelector("#closeSettings");
+	close?.addEventListener("click", toggle);
 
-	$("#botleftbuttons").append(button);
+	BottomLeftButtons.append(button);
 }
 
 // ---
@@ -55,7 +59,7 @@ window.onload = async () => {
 
 	try {
 		main.comm.initChat((msg) => main.wshandler.sendChatmessage(msg));
-		$("#botrightbuttons").append(main.comm.createChatbutton());
+		BottomRightButtons.append(main.comm.createChatbutton());
 	} catch (e) {
 		console.error(e);
 	}
@@ -71,7 +75,7 @@ window.onload = async () => {
 			);
 			main.wshandler.rtc_start();
 
-			$("#botrightbuttons").append(main.comm.createMicbutton());
+			BottomRightButtons.append(main.comm.createMicbutton());
 		}, 0);
 	}
 
@@ -80,6 +84,8 @@ window.onload = async () => {
 	};
 	setupSettings();
 
-	if (ROOM_ID) $(`*[text="room_id"]`).text(ROOM_ID);
+	if (ROOM_ID) {
+		document.querySelectorAll(`*[text="room_id"]`).forEach((ele) => (ele.textContent = ROOM_ID));
+	}
 	if (DEV_MODE) console.log("Started WS");
 };

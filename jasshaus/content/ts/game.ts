@@ -14,16 +14,6 @@ import { ClientSetting } from "./clientsetting.js";
 import { CommHandler } from "./chat.js";
 import { VoteHandler } from "./voting.js";
 
-declare global {
-	interface JQuery {
-		vis(v: boolean): JQuery;
-	}
-}
-
-$.fn.vis = function (v: boolean) {
-	return this.css("visibility", ["hidden", "visible"][+v]);
-};
-
 export class Main {
 	wshandler: Wshandler;
 
@@ -44,7 +34,7 @@ export class Main {
 
 		this.wshandler = new Wshandler(addr, setting);
 		this.comm = new CommHandler(setting);
-		this.vote = new VoteHandler($("body"), (idx) => this.wshandler.vote(idx));
+		this.vote = new VoteHandler(document.body, (idx) => this.wshandler.vote(idx));
 
 		// Join Events
 		this.wshandler.oninit = (c, p, n) => this.oninit(c, p, n);
@@ -316,7 +306,9 @@ export class Main {
 			this.game.current_player = plr_id;
 
 			// Close all windows
-			$(".Window").css("display", "none");
+			document
+				.querySelectorAll(".Window")
+				.forEach((el) => ((el as HTMLElement).style.display = "none"));
 
 			this.ui.carpet.clean();
 

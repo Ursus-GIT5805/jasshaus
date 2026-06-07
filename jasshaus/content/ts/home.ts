@@ -12,42 +12,48 @@ import { add_custom_type, createForm } from "./formcreator.js";
 import { get_setting_form, save_jass_setting } from "./jasssettings.js";
 import { get_client_settings, getClientSettingForm, save_client_setting } from "./clientsetting.js";
 import { construct_fetch_url, enter_room, get_rooms, request_room } from "./roomfinder.js";
+import { getEle } from "./utility.js";
 
 const URL = construct_fetch_url(7999);
 
 async function update_rooms() {
+	let roomsEle = getEle("rooms");
 	let rooms = undefined;
 
 	try {
 		rooms = await get_rooms(URL);
 	} catch (e) {
-		$("#rooms").text("Could not connect to server!").addClass("Error");
+		roomsEle.textContent = "Could not connect to server!";
+		roomsEle.classList.add("Error");
 		return;
 	}
 
-	let eles = rooms.map((room: any) => {
-		let ele = $("<div>").addClass("Room");
-		let join = $("<button>")
-			.text("Beitreten")
-			.click(() => enter_room(room.id));
+	// TODO: Remove any here
+	let eles: [HTMLDivElement] = rooms.map((room: any) => {
+		let ele = document.createElement("div");
+		ele.classList.add("Room");
 
+		let title = document.createElement("h2");
 		let ratio = `${room.players.length}/${room.max_players}`;
-		let text = `Raum ${room.id} (${ratio})`;
+		title.textContent = `Raum ${room.id} (${ratio})`;
 
-		let title = $("<h2>").text(text);
-		let names = $("<p>").text(room.players.join(", "));
+		let names = document.createElement("p");
+		names.textContent = room.players.join(", ");
 
-		ele.append(title).append(names).append($("<p>").append(join));
+		let join = document.createElement("button");
+		join.textContent = "Beitreten";
+		join.onclick = () => enter_room(room.id);
+
+		ele.append(title);
+		ele.append(names);
+		ele.append(join);
 
 		return ele;
 	});
 
-	$("#rooms").removeClass("Error");
-	if (eles.length > 0) {
-		$("#rooms").html(eles);
-	} else {
-		$("#rooms").text("No open room found.");
-	}
+	roomsEle.classList.remove("Error");
+	if (eles.length > 0) roomsEle.replaceChildren(...eles);
+	else roomsEle.textContent = "No open room found.";
 }
 
 // Returns a Form where you can choose a card
@@ -58,27 +64,28 @@ function card_form() {
 	let grid: any = [];
 
 	let set = (col: number, num: number) => {
-		grid[cur_col][cur_num].removeClass("Selected");
-		grid[col][num].addClass("Selected");
+		grid[cur_col][cur_num].classList.remove("Selected");
+		grid[col][num].classList.add("Selected");
 		cur_col = col;
 		cur_num = num;
 	};
 
-	let ele = $("<div>").addClass("CardGrid");
+	let ele = document.createElement("div");
+	ele.classList.add("CardGrid");
 	for (let color = 0; color < 4; color++) {
-		let div = $("<div>");
+		let div = document.createElement("div");
 		grid.push([]);
 
 		for (let num = 0; num < 9; num++) {
 			let card = { color: color, number: num } as Card;
-			let ele = get_card_ele(card);
+			let cardEle = get_card_ele(card);
 
-			ele.click(() => set(color, num));
+			cardEle.addEventListener("click", () => set(color, num));
 
-			div.append(ele);
-			grid[color].push(ele);
+			div.appendChild(cardEle);
+			grid[color].push(cardEle);
 		}
-		ele.append(div);
+		ele.appendChild(div);
 	}
 
 	return {
@@ -112,11 +119,11 @@ export function createGameSettingForm(): object {
 		molotow: {
 			"#name": "Molotow",
 			"#type": {
-				"num_players": {
+				num_players: {
 					"#type": "int",
 					"#default": 4,
 					"#name": "Anzahl Spieler",
-				}
+				},
 			},
 		},
 		coiffeur: {
@@ -137,6 +144,12 @@ export function createGameSettingForm(): object {
 	return form;
 }
 
+const settings = getEle("settings");
+const settingInfo = getEle("settingInfo");
+const gameSettings = getEle("gameSettings");
+const createRoom = getEle("createRoom");
+const manualRoomEnter = getEle("manualRoomEnter");
+
 window.onload = async () => {
 	await init(); // init WASM
 
@@ -150,13 +163,13 @@ window.onload = async () => {
 		save_jass_setting(game.get());
 	};
 
-	if (client.ele) $("#settings").append(client.ele);
-	if (game.ele) $("#settings").append(game.ele);
+	if (client.ele) settings.append(client.ele);
+	if (game.ele) settings.append(game.ele);
 
 	let gameForm: any = createGameSettingForm();
 
-	$("#gameSettings").append(gameForm.ele);
-	$("#createRoom").click(async () => {
+	gameSettings.append(gameForm.ele);
+	createRoom.addEventListener("click", async () => {
 		let result = gameForm.get();
 
 		let data;
@@ -175,13 +188,14 @@ window.onload = async () => {
 			let room_id = await response.text();
 			enter_room(room_id);
 		} else {
-			$("#settingInfo").text(
-				"An error occured while creating a room. Have you entered valid data?",
-			);
+			settingInfo.textContent =
+				"An error occured while creating a room. Have you entered valid data?";
 		}
 	});
-	$("#manualRoomEnter").click(() => {
-		let id = $("#roomInput").val();
+	manualRoomEnter.addEventListener("click", () => {
+		let roomInput = document.getElementById("roomInput") as HTMLInputElement;
+		let id = roomInput?.value;
+
 		if (typeof id === "string" || typeof id === "number") {
 			enter_room(id);
 		}

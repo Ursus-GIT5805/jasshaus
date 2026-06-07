@@ -3,11 +3,11 @@ import { PlayerID } from "./wshandler.js";
 
 export class Carpet<Card> {
 	total_player: number;
-	bestcard: undefined | JQuery<HTMLElement> = undefined;
+	bestcard: undefined | HTMLElement = undefined;
 
 	rotate: number;
-	container: JQuery<HTMLElement>;
-	content_handler: (card: Card) => JQuery<HTMLElement>;
+	container: HTMLElement;
+	content_handler: (card: Card) => HTMLElement;
 
 	radiusX: number = 100;
 	radiusY: number = 100;
@@ -17,29 +17,29 @@ export class Carpet<Card> {
 	constructor(
 		num_players: number,
 		rotate: number = 0,
-		content_handler: (card: Card) => JQuery<HTMLElement>,
+		content_handler: (card: Card) => HTMLElement,
 	) {
 		this.total_player = num_players;
 		this.rotate = Math.PI / 2.0 + 2.0 * Math.PI * (rotate / num_players);
-		this.container = $("#carpet"); // TODO mb change this
+		this.container = document.getElementById("carpet")!;
 		this.content_handler = content_handler;
 	}
 
 	setDropAction(callback: (card: Card) => void) {
-		this.container[0].ondragenter = (e: MouseEvent) => {
+		this.container.ondragenter = (e: MouseEvent) => {
 			e.preventDefault();
-			this.container.addClass("DragOver");
+			this.container.classList.add("DragOver");
 		};
-		this.container[0].ondragleave = (e: MouseEvent) => {
+		this.container.ondragleave = (e: MouseEvent) => {
 			let rt = e.relatedTarget as HTMLElement;
-			if (this.container[0].contains(rt)) return;
+			if (this.container.contains(rt)) return;
 
-			this.container.removeClass("DragOver");
+			this.container.classList.remove("DragOver");
 		};
 
-		this.container[0].ondragover = (e) => e.preventDefault();
-		this.container[0].ondrop = (e) => {
-			this.container.removeClass("DragOver");
+		this.container.ondragover = (e) => e.preventDefault();
+		this.container.ondrop = (e) => {
+			this.container.classList.remove("DragOver");
 
 			let data = e.dataTransfer?.getData("card");
 			if (data === undefined) return;
@@ -51,7 +51,7 @@ export class Carpet<Card> {
 
 	playCard(card: Card, player: PlayerID, newbestcard: boolean) {
 		if (this.autoclean) {
-			if (this.autoclean <= this.container.children().length) this.clean();
+			if (this.autoclean <= this.container.children.length) this.clean();
 		}
 
 		let ele = this.content_handler(card);
@@ -62,14 +62,14 @@ export class Carpet<Card> {
 		let y = -50 + Math.sin(angle) * this.radiusY;
 		let transform = `translateX(${x}%) translateY(${y}%)`;
 
-		ele.css("transform", transform);
+		ele.style.transform = transform;
 		if (newbestcard) {
-			if (this.bestcard) this.bestcard.removeClass("BestCard");
+			if (this.bestcard) this.bestcard.classList.remove("BestCard");
 			this.bestcard = ele;
-			ele.addClass("BestCard");
+			ele.classList.add("BestCard");
 		}
 
-		this.container.append(ele);
+		this.container.appendChild(ele);
 	}
 
 	rotate_by_players(shift: number) {
@@ -88,7 +88,7 @@ export class Carpet<Card> {
 
 	/// Utility functions
 	clean() {
-		this.container.html("");
+		this.container.innerHTML = "";
 		this.bestcard = undefined;
 	}
 	get_num_cards() {
