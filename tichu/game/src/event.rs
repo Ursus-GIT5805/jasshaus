@@ -9,6 +9,10 @@ impl Game {
 	/// Check whether the given player may send this event.
 	/// The player ID inside of the event is ignored.
 	pub fn check_event(&self, event: &Event, plr_id: PlayerID) -> Result<(), GameError> {
+		if self.is_over() {
+			return Err(GameError::WrongTime);
+		}
+
 		let is_legal = match event {
 			Event::Play(trick, wish_opt, _) => return self.legal_to_play(trick, *wish_opt, plr_id),
 			Event::Pass(_) => self.can_pass(plr_id),

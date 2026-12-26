@@ -20,6 +20,7 @@ pub enum EndCondition {
 pub struct Setting {
 	// Number of players in the game
 	#[Form("#name": "Number of players")]
+	#[Form("#desc": "Only 4 players are supported")]
 	pub num_players: usize,
 
 	// How does the game end?
@@ -57,21 +58,15 @@ pub const CARDS_PER_PLAYER: usize = 14;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum LegalityError {
-	TooFewPlayers,
-	TooManyPlayers,
+	WrongNumberOfPlayers,
 	TooManyGTCards,
 }
 
 impl Setting {
 	pub fn is_legal(&self) -> Result<(), LegalityError> {
-		let max_players = NUM_CARDS / CARDS_PER_PLAYER;
-
-		// Both teams need a player
-		if self.num_players < 2 {
-			return Err(LegalityError::TooFewPlayers);
-		}
-		if max_players < self.num_players {
-			return Err(LegalityError::TooManyPlayers);
+		// All cards must be dealt, otherwise the points are wrong (see `Game::end_round`)
+		if self.num_players != NUM_CARDS / CARDS_PER_PLAYER {
+			return Err(LegalityError::WrongNumberOfPlayers);
 		}
 		if CARDS_PER_PLAYER < self.num_cards_gt {
 			return Err(LegalityError::TooManyGTCards);

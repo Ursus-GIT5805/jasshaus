@@ -207,13 +207,9 @@ impl Game {
 		self.phase = Phase::Exchange;
 	}
 
-	/// Returns true when it's time to start exchanging
+	/// Returns true when it's time to start exchanging, i.e. everyone decided on Grand Tichu
 	pub fn should_start_exchange(&self) -> bool {
-		self.phase == Phase::Distributing
-			&& !self
-				.players
-				.iter()
-				.any(|p| p.num_cards != self.cards_per_player())
+		self.phase == Phase::Distributing && self.players.iter().all(|plr| plr.finished())
 	}
 
 	/// Returns true when it's time to evaluate the exchange
@@ -560,14 +556,12 @@ impl Game {
 			}
 		};
 
-		// Check if the wish is considered
+		// Check if the wish is considered. It doesn't matter for bombs played out of turn.
 		if let Some(wish) = self.wished_number {
-			if cards.count_number(wish) == 0 {
-				let hand = &self.players[plr_id].cards;
+			let must_fulfill = plr_id == self.current_player && can_fulfill(hand, best, wish);
 
-				if can_fulfill(hand, best, wish) {
-					return Err(GameError::UnfulfilledWish);
-				}
+			if must_fulfill && cards.count_number(wish) == 0 {
+				return Err(GameError::UnfulfilledWish);
 			}
 		}
 

@@ -5,6 +5,7 @@ import {
 	Effect,
 	Event as GameEvent,
 	get_card_id,
+	get_display_cards,
 	Setting,
 	TichuState,
 	Trick,
@@ -183,7 +184,7 @@ export class UI {
 
 	/// Play the trick, but ask for a wish first if it contains the One
 	private playTrick(trick: Trick) {
-		if (this.hand.get_selected().some(is_one)) {
+		if (get_display_cards(trick).some(is_one)) {
 			this.wish_trick = trick;
 			setVisible(wishWindow, true);
 		} else {
