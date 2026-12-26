@@ -1,6 +1,7 @@
 pub mod card;
 pub mod client;
 pub mod event;
+pub mod preset;
 pub mod ruleset;
 #[cfg(feature = "server")]
 pub mod server;

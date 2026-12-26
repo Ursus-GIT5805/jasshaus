@@ -1,11 +1,10 @@
 import init, {
 	Card,
+	Preset,
+	Setting,
 	get_gamesettingform,
 	get_num_playtypes,
-	playtype_from_id,
-	setting_coiffeur,
-	setting_molotow,
-	setting_schieber,
+	get_presets,
 } from "../pkg/jasshaus_game.js";
 import { get_card_ele, get_pt_name } from "./jass.js";
 import { add_custom_type, createForm } from "./formcreator.js";
@@ -97,7 +96,36 @@ function card_form() {
 	};
 }
 
-export function createGameSettingForm(): object {
+function createPresetForm(preset: Preset): object {
+	// Without teams, any number of players is possible
+	const has_teams = preset.setting.team_choosing !== "None";
+	if (has_teams) return { "#name": preset.name, "#type": "none" };
+
+	return {
+		"#name": preset.name,
+		"#type": {
+			num_players: {
+				"#type": "int",
+				"#default": preset.setting.num_players,
+				"#name": "Anzahl Spieler",
+			},
+		},
+	};
+}
+
+/// Convert the result of the form to a setting
+function getSelectedSetting(result: any, presets: Preset[]): undefined | Setting {
+	// Options without any fields only return their name
+	const [name, values] = typeof result === "string" ? [result, {}] : Object.entries(result)[0];
+	if (name === "custom") return values as Setting;
+
+	const preset = presets.find((preset) => preset.name === name);
+	if (preset === undefined) return undefined;
+
+	return { ...preset.setting, ...(values as Partial<Setting>) };
+}
+
+function createGameSettingForm(presets: Preset[]) {
 	let formdata = JSON.parse(get_gamesettingform());
 
 	add_custom_type("Card", card_form);
@@ -110,26 +138,10 @@ export function createGameSettingForm(): object {
 	formdata["point_recv_order"]["#type"]["#size"] = 4;
 	formdata["point_recv_order"]["#type"]["#moveable"] = true;
 
-	let entire_form = {
+	const preset_forms = presets.map((preset) => [preset.name, createPresetForm(preset)]);
+	const entire_form = {
 		"#option": true,
-		classic: {
-			"#name": "Klassisch",
-			"#type": "none",
-		},
-		molotow: {
-			"#name": "Molotow",
-			"#type": {
-				num_players: {
-					"#type": "int",
-					"#default": 4,
-					"#name": "Anzahl Spieler",
-				},
-			},
-		},
-		coiffeur: {
-			"#name": "Coiffeur",
-			"#type": "none",
-		},
+		...Object.fromEntries(preset_forms),
 		custom: {
 			"#name": "Benutzerdefiniert",
 			"#type": formdata,
@@ -138,8 +150,9 @@ export function createGameSettingForm(): object {
 
 	let form = createForm(entire_form, "Spielregeln");
 
-	form.set({ custom: setting_schieber() });
-	form.set("classic");
+	const default_preset = presets[0];
+	form.set({ custom: default_preset.setting });
+	form.set(default_preset.name);
 
 	return form;
 }
@@ -166,21 +179,12 @@ window.onload = async () => {
 	if (client.ele) settings.append(client.ele);
 	if (game.ele) settings.append(game.ele);
 
-	let gameForm: any = createGameSettingForm();
+	const presets = get_presets();
+	const gameForm = createGameSettingForm(presets);
 
-	gameSettings.append(gameForm.ele);
+	if (gameForm.ele) gameSettings.append(gameForm.ele);
 	createRoom.addEventListener("click", async () => {
-		let result = gameForm.get();
-
-		let data;
-		if (result === "classic") data = setting_schieber();
-		if (result === "coiffeur") data = setting_coiffeur();
-		if (result.hasOwnProperty("molotow")) {
-			data = setting_molotow();
-			data["num_players"] = result["molotow"]["num_players"];
-			console.log(data);
-		}
-		if (result.hasOwnProperty("custom")) data = result["custom"];
+		const data = getSelectedSetting(gameForm.get(), presets);
 
 		let response = await request_room(URL, data);
 
