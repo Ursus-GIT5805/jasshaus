@@ -115,7 +115,6 @@ pub struct Show {
 	pub row: u8,
 }
 
-#[wasm_bindgen]
 impl Show {
 	pub fn new(color: u8, number: u8, row: u8) -> Self {
 		Show { color, number, row }
