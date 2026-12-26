@@ -32,33 +32,33 @@ impl Connection {
 
 #[async_trait]
 trait ClientConnection {
-    async fn send(&mut self, data: Message);
-    async fn close(&mut self);
-    async fn last_response(&self) -> Instant;
+	async fn send(&mut self, data: Message);
+	async fn close(&mut self);
+	async fn last_response(&self) -> Instant;
 }
 
 #[async_trait]
 impl ClientConnection for ConnectionRef {
-    async fn send(&mut self, data: Message) {
-        let mut conn = self.lock().await;
+	async fn send(&mut self, data: Message) {
+		let mut conn = self.lock().await;
 		if let Err(e) = conn.ws.send(data).await {
 			error!("Error sending data socket: {}", e)
 		}
-    }
+	}
 
-    async fn close(&mut self) {
-        let mut conn = self.lock().await;
+	async fn close(&mut self) {
+		let mut conn = self.lock().await;
 		match conn.ws.close().await {
 			Ok(_) => {}
 			Err(e) => {
 				error!("Could not close socket: {}", e)
 			}
 		}
-    }
+	}
 
-    async fn last_response(&self) -> Instant {
-        self.lock().await.last_response
-    }
+	async fn last_response(&self) -> Instant {
+		self.lock().await.last_response
+	}
 }
 
 pub struct Client {
@@ -70,7 +70,7 @@ pub struct Client {
 
 impl Client {
 	pub fn new(data: ClientData, player_id: usize, conn: ConnectionRef) -> Self {
-        Client {
+		Client {
 			data,
 			player_id,
 			vote: None,
@@ -79,18 +79,18 @@ impl Client {
 	}
 
 	pub async fn send_msg(&mut self, data: Message) {
-        self.connection.send(data).await;
+		self.connection.send(data).await;
 	}
 
 	pub async fn send<T: Serialize>(&mut self, data: T) {
 		let jsonstr = serde_json::to_string(&data).unwrap();
 		let msg = Message::Text(jsonstr.into());
 
-        self.send_msg(msg).await;
+		self.send_msg(msg).await;
 	}
 
 	pub async fn is_active(&mut self) -> bool {
-        self.send(SocketMessage::<()>::Ping).await;
+		self.send(SocketMessage::<()>::Ping).await;
 
 		let wait = tokio::time::Duration::from_secs(1);
 		let duration = tokio::time::Duration::from_secs(2);
@@ -101,8 +101,8 @@ impl Client {
 	}
 
 	pub async fn close(&mut self) {
-        self.connection.close().await;
-    }
+		self.connection.close().await;
+	}
 }
 
 #[derive(Default)]
@@ -121,7 +121,7 @@ impl ClientHandler {
 		let id = self.client_next;
 		self.client_next += 1;
 
-        let conn = Arc::from(Mutex::from(Connection::new(ws_tx)));
+		let conn = Arc::from(Mutex::from(Connection::new(ws_tx)));
 		let client = Client::new(client, plr_id, conn.clone());
 
 		self.clients.insert(id, client);

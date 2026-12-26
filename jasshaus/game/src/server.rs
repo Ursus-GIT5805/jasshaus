@@ -8,17 +8,16 @@ use crate::*;
 use game_server::room::{client::*, *};
 use Event::*;
 
-#[derive(Clone, Copy, Debug)]
-#[derive(thiserror::Error)]
+#[derive(Clone, Copy, Debug, thiserror::Error)]
 pub enum GameError {
-    #[error("Made illegal action")]
+	#[error("Made illegal action")]
 	IllegalPlay,
 
-    #[error("Game doesn't allow this action")]
-    InvalidTiming,
+	#[error("Game doesn't allow this action")]
+	InvalidTiming,
 
-    #[error("Player is not on turn")]
-    NotOnTurn,
+	#[error("Player is not on turn")]
+	NotOnTurn,
 }
 
 #[derive(Clone)]
@@ -70,6 +69,7 @@ impl JassRoom {
 			let cards_per_player = cards.len() / plrs;
 			let mut out = vec![Cardset::default(); plrs];
 
+			// FIXME: Handle if the number of cards isn't divisible by the number of players
 			for (i, card) in cards.into_iter().enumerate() {
 				out[i / cards_per_player].insert(card);
 			}
@@ -123,17 +123,24 @@ impl JassRoom {
 		}
 	}
 
-	async fn play_card(&mut self, clients: &mut ClientHandler, card: Card, plr_id: usize) -> Result<(), GameError> {
+	async fn play_card(
+		&mut self,
+		clients: &mut ClientHandler,
+		card: Card,
+		plr_id: usize,
+	) -> Result<(), GameError> {
 		// Check for basic cheating
 		if !self.game.is_playing() {
-			return Err( GameError::InvalidTiming );
+			return Err(GameError::InvalidTiming);
 		}
 		if self.game.current_player != plr_id {
-			return Err( GameError::NotOnTurn );
-        }
-		if !self.game.is_legal_card(&self.game.players[plr_id].hand, card)
+			return Err(GameError::NotOnTurn);
+		}
+		if !self
+			.game
+			.is_legal_card(&self.game.players[plr_id].hand, card)
 		{
-			return Err( GameError::IllegalPlay );
+			return Err(GameError::IllegalPlay);
 		}
 
 		// Handle shows
@@ -194,7 +201,7 @@ impl JassRoom {
 			self.start_round(clients).await;
 		}
 
-        Ok(())
+		Ok(())
 	}
 
 	async fn handle_announce(
@@ -232,50 +239,60 @@ impl JassRoom {
 		plr_id: usize,
 		joker: Option<usize>,
 	) -> Result<(), GameError> {
-        if !self.game.can_announce(plr_id) {
-            return Err( GameError::NotOnTurn );
-        }
-        if !self.game.legal_announcement(pt, misere, joker) {
-            return Err( GameError::IllegalPlay );
-        }
+		if !self.game.can_announce(plr_id) {
+			return Err(GameError::NotOnTurn);
+		}
+		if !self.game.legal_announcement(pt, misere, joker) {
+			return Err(GameError::IllegalPlay);
+		}
 
 		self.handle_announce(clients, pt, misere, joker).await;
-        Ok(())
+		Ok(())
 	}
 
 	async fn pass(&mut self, clients: &mut ClientHandler, plr_id: usize) -> Result<(), GameError> {
 		if !self.game.can_pass(plr_id) {
-            return Err( GameError::NotOnTurn );
+			return Err(GameError::NotOnTurn);
 		}
 
 		self.game.pass();
 		clients.ev_send_to_all(Pass).await;
-        Ok(())
+		Ok(())
 	}
 
-	async fn play_show(&mut self, _clients: &mut ClientHandler, show: Show, plr_id: usize) -> Result<(), GameError> {
+	async fn play_show(
+		&mut self,
+		_clients: &mut ClientHandler,
+		show: Show,
+		plr_id: usize,
+	) -> Result<(), GameError> {
 		if !self.game.can_show(plr_id) {
-			return Err( GameError::InvalidTiming );
+			return Err(GameError::InvalidTiming);
 		}
 		if let Err(_) = self.game.players[plr_id].hand.has_show(show) {
-			return Err( GameError::IllegalPlay );
+			return Err(GameError::IllegalPlay);
 		}
 		if self.game.players[plr_id].shows.iter().any(|s| *s == show) {
-			return Err( GameError::IllegalPlay );
+			return Err(GameError::IllegalPlay);
 		}
 
 		self.game.play_show(show, plr_id);
-        Ok(())
+		Ok(())
 	}
 
-	async fn bid(&mut self, clients: &mut ClientHandler, bid: i32, plr_id: usize) -> Result<(), GameError> {
+	async fn bid(
+		&mut self,
+		clients: &mut ClientHandler,
+		bid: i32,
+		plr_id: usize,
+	) -> Result<(), GameError> {
 		if !self.game.can_bid(plr_id) {
-			return Err( GameError::NotOnTurn );
+			return Err(GameError::NotOnTurn);
 		}
 
 		self.game.bid(bid);
 		clients.ev_send_to_all(Bid(bid)).await;
-        Ok(())
+		Ok(())
 	}
 }
 

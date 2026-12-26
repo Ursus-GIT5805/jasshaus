@@ -170,9 +170,7 @@ impl<'a> Server<'a> {
 		let mut rooms = RoomManager::<S, E, G>::new();
 
 		if cfg!(debug_assertions) {
-			rooms.create_room(S::default(), RoomSetting {
-				public: true,
-			});
+			rooms.create_room(S::default(), RoomSetting { public: true });
 		}
 
 		let roomsref = Arc::from(Mutex::from(rooms));
@@ -197,9 +195,7 @@ impl<'a> Server<'a> {
 						}
 					};
 
-                    let room_setting = RoomSetting {
-						public: true,
-					};
+					let room_setting = RoomSetting { public: true };
 
 					let res = rooms.create_room(game_setting, room_setting);
 

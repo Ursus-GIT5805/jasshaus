@@ -73,8 +73,7 @@ where
 	G: ServerRoom<E> + Send + TryFrom<S>,
 {
 	pub fn try_new(game_setting: S, setting: RoomSetting) -> Result<Self, ()> {
-		let game = G::try_from(game_setting)
-            .map_err(|_| ())?;
+		let game = G::try_from(game_setting).map_err(|_| ())?;
 
 		let res = Room {
 			_marker_s: PhantomData,
@@ -93,8 +92,7 @@ where
 	}
 
 	pub async fn cleanup(&mut self) {
-		let futures = self.clients.iter_mut()
-            .map(|(_, client)| client.close());
+		let futures = self.clients.iter_mut().map(|(_, client)| client.close());
 
 		futures::future::join_all(futures).await;
 		self.clients.clear();
@@ -124,7 +122,7 @@ where
 
 		let mut mex = vec![true; num_players];
 		for (_, client) in self.clients.iter() {
-            mex[client.player_id] = false;
+			mex[client.player_id] = false;
 		}
 		mex.into_iter().position(|r| r)
 	}
@@ -346,10 +344,10 @@ where
 	}
 
 	async fn handle_event(&mut self, ev: E, plr_id: usize) {
-        if let Err(e) = self.game.on_event(&mut self.clients, ev, plr_id).await {
-            error!("Player [{}] Event error: {}", plr_id, e);
-            return;
-        }
+		if let Err(e) = self.game.on_event(&mut self.clients, ev, plr_id).await {
+			error!("Player [{}] Event error: {}", plr_id, e);
+			return;
+		}
 
 		if self.game.should_end() {
 			self.end_game().await;
@@ -417,7 +415,6 @@ where
 	room_next: u32,
 
 	rooms: HashMap<RoomID, RoomRef<Settings, Event, Game>>,
-
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -462,7 +459,11 @@ where
 		}
 	}
 
-	pub fn create_room(&mut self, game_setting: S, setting: RoomSetting) -> Option<(RoomID, RoomRef<S, E, G>)> {
+	pub fn create_room(
+		&mut self,
+		game_setting: S,
+		setting: RoomSetting,
+	) -> Option<(RoomID, RoomRef<S, E, G>)> {
 		#[cfg(debug_assertions)]
 		let id: RoomID = {
 			let id = self.room_next;
@@ -549,26 +550,22 @@ where
 	}
 
 	pub async fn index_rooms(&self) -> Vec<RoomIndex> {
-		let iter = self.rooms.iter()
-            .map(|(id, room)| async move {
-			    let rlock = room.lock().await;
+		let iter = self.rooms.iter().map(|(id, room)| async move {
+			let rlock = room.lock().await;
 
-			    if !rlock.is_full() {
-                    let index = RoomIndex::new(format!("{:08X}", id), rlock.deref());
-				    Some(index)
-			    } else {
-                    None
-                }
-		    });
+			if !rlock.is_full() {
+				let index = RoomIndex::new(format!("{:08X}", id), rlock.deref());
+				Some(index)
+			} else {
+				None
+			}
+		});
 
-        let results = futures::future::join_all(iter).await;
+		let results = futures::future::join_all(iter).await;
 
-        let indices = results.into_iter()
-            .filter_map(|x| x)
-            .take(32)
-            .collect();
+		let indices = results.into_iter().filter_map(|x| x).take(32).collect();
 
-        indices
+		indices
 	}
 
 	pub fn get_room(&self, id: &RoomID) -> Option<RoomRef<S, E, G>> {

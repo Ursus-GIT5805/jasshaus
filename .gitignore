@@ -11,3 +11,4 @@ htmlform/**Cargo.lock
 **/*.tsbuildinfo
 **/turn_credentials.json
 .#*
+.aider*

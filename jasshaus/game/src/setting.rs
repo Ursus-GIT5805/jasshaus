@@ -465,7 +465,7 @@ pub fn setting_coiffeur() -> Setting {
 }
 
 impl Setting {
-    /// Returns whether you need to bid with this setting
+	/// Returns whether you need to bid with this setting
 	pub fn must_bid(&self) -> bool {
 		match self.point_eval {
 			PointEval::Difference { .. } => true,
@@ -473,7 +473,7 @@ impl Setting {
 		}
 	}
 
-    /// Returns the number of allowed playtypes
+	/// Returns the number of allowed playtypes
 	pub fn num_allowed(&self) -> usize {
 		self.playtype.iter().map(|p| p.allow as usize).sum()
 	}
@@ -485,14 +485,13 @@ impl Default for Setting {
 	}
 }
 
-
 // #[derive(error::Error)]
 pub enum GameSettingError {
-    NoPlaytypesAllowed,
-    TooManyPlayers,
-    IncorrectAmountPlaytypes,
-    IncorrectAmountPointOrder,
-    IllegalStartingCard,
+	NoPlaytypesAllowed,
+	TooManyPlayers,
+	IncorrectAmountPlaytypes,
+	IncorrectAmountPointOrder,
+	IllegalStartingCard,
 }
 
 #[wasm_bindgen]

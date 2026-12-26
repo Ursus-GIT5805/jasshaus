@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+
+members = [
+	"htmlform",
+	"server",
+	"jasshaus/game",
+	"jasshaus/server",
+	"tichu/game",
+	"tichu/server",
+]

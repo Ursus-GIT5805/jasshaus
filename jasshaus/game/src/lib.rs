@@ -3,7 +3,7 @@ pub mod ruleset;
 #[cfg(feature = "server")]
 pub mod server;
 pub mod setting;
-pub mod bot;
+// pub mod bot;
 
 use card::*;
 use mem_dbg::SizeFlags;
@@ -251,12 +251,7 @@ impl Game {
 					plr.team_id = id % n;
 				}
 				std::cmp::min(n, setting.num_players)
-			} // TeamChoosing::Blocks(n) => {
-			  // for (id, plr) in plrs.iter_mut().enumerate() {
-			  // plr.team_id = id / n;
-			  // }
-			  // (n as f32 / setting.num_players as f32).ceil() as usize
-			  // }
+			}
 		};
 
 		let teams = vec![Team::default(); num_teams];
@@ -359,7 +354,9 @@ impl Game {
 		for plr in self.players.iter_mut() {
 			plr.shows.clear();
 		}
-		for (i, hand) in cards.into_iter().enumerate().take(self.players.len()) {
+		let hands = cards.into_iter().enumerate().take(self.players.len());
+
+		for (i, hand) in hands {
 			self.players[i].hand = hand;
 		}
 
@@ -966,24 +963,17 @@ impl Game {
 					return false;
 				}
 
-				let team = self.current_team();
-
 				if let Some(index) = joker {
-					let has_joker = self.teams[team]
-						.announced
-						.as_ref()
-						.map(|set| set.has_joker(index))
-						.unwrap_or(false);
-
-					!has_joker
+					self.joker_legal(index)
 				} else {
-					let announced_before = self.teams[team]
+					let team = self.current_team();
+					let has_announced_before = self.teams[team]
 						.announced
 						.as_ref()
 						.map(|ann| ann.has_id(id, misere))
 						.unwrap_or(false);
 
-					!announced_before
+					!has_announced_before
 				}
 			}
 			_ => false,
@@ -1346,7 +1336,7 @@ impl Game {
 		v.iter().map(|(_, i)| *i).collect()
 	}
 
-    /// Clone the game state, but only with publicly available values
+	/// Clone the game state, but only with publicly available values
 	pub fn public_clone(&self) -> Self {
 		let mut out = self.clone();
 
