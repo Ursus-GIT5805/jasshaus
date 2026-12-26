@@ -1,33 +1,22 @@
-import {
-	Card,
-	Cardset,
-	Game,
-	Event as GameEvent,
-	Playtype,
-	Show,
-	setting_molotow,
-} from "../pkg/jasshaus_game.js";
+import { Event as GameEvent, GameClient } from "../pkg/jasshaus_game.js";
 import { ClientData, ClientID, PlayerID, Wshandler } from "./wshandler.js";
 import { UI } from "./interface.js";
-import { get_pt_name } from "./jass.js";
 import { ClientSetting } from "./clientsetting.js";
 import { CommHandler } from "./chat.js";
 import { VoteHandler } from "./voting.js";
 
+/// Connects the server, the GameClient (rules and state) and the UI (display)
 export class Main {
 	wshandler: Wshandler;
 
-	game: Game = new Game(setting_molotow());
+	/// Created as soon as the server tells us which player we are
+	client: undefined | GameClient = undefined;
 
 	comm: CommHandler;
 	vote: VoteHandler;
 
 	setting: ClientSetting;
 	ui: UI;
-
-	player_id: PlayerID = 0;
-
-	said_marriage: boolean = false;
 
 	constructor(addr: string, setting: ClientSetting) {
 		this.setting = setting;
@@ -60,45 +49,21 @@ export class Main {
 			this.onchatmessage(msg, client_id);
 		};
 
-		this.ui = new UI((card: Card) => {
-			if (this.ui.is_window_open()) return false;
-			this.ev_send({ PlayCard: card });
-			return true;
-		}, this.game);
-	}
-
-	setupUI() {
-		this.ui.setupInterface(this.player_id, this.game);
-		this.ui.setupAnnounce(
-			(pt: Playtype, misere: boolean, joker: undefined | number) => {
-				if (joker === undefined) {
-					this.ev_send({ Announce: [pt, misere] });
-				} else {
-					this.ev_send({ JokerAnnounce: [pt, misere, joker] });
-				}
-			},
-			() => this.ev_send("Pass"),
+		this.ui = new UI(
+			(action) => this.act(action),
+			() => this.closeSummary(),
 		);
-		this.ui.setupBiding((bid) => this.ev_send({ Bid: bid }));
-		this.ui.setupShowButton((show) => this.ev_send({ PlayShow: show }));
-		this.comm.displayClientNames();
-	}
-
-	ev_send(data: any) {
-		this.wshandler.send({
-			Event: data,
-		});
 	}
 
 	// ---
 
 	oninit(client_id: ClientID, player_id: PlayerID, num_players: number) {
-		this.player_id = player_id;
+		this.client = new GameClient(player_id);
 		this.ui.player_id = player_id;
 
 		this.comm.oninit(client_id, player_id);
 		this.ui.players.oninit(client_id, player_id, num_players);
-		this.ui.updateName(this.player_id, this.setting.name);
+		this.ui.updateName(player_id, this.setting.name);
 	}
 
 	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {
@@ -124,205 +89,36 @@ export class Main {
 
 	// ---
 
-	onevent(event: any) {
-		let data = event as GameEvent;
-
-		if (typeof data === "string") {
-			if (data === "Pass") {
-				this.ui.closeAnnounceWindow();
-				this.ui.gameMessage("Ich schiebe!", this.game.current_player);
-				this.game.pass();
-
-				this.ui.updateCurrent(this.game.current_player);
-				this.ui.updateRoundDetails();
-				this.ui.updateOnturn();
-			}
-
+	/// Handle an event from the server
+	onevent(event: GameEvent) {
+		if (this.client === undefined) {
+			console.error("Received an event before the player ID!", event);
 			return;
 		}
 
-		if ("PlayCard" in data) {
-			let card = data.PlayCard;
+		const effects = this.client.handle_event(event);
+		const view = this.client.view();
 
-			let curplr = this.game.current_player;
-			let is_best = this.game.would_card_beat(card);
+		if (effects.includes("SettingChanged")) this.ui.setup(this.client.setting(), view);
 
-			let playedcards = Cardset.from_list(this.game.get_playedcards());
-			playedcards.insert(card);
+		this.ui.render(view);
+		for (const effect of effects) this.ui.playEffect(effect);
+	}
 
-			this.game.play_card(card);
+	/// Send the action to the server, if it's legal
+	act(action: GameEvent): boolean {
+		const event = this.client?.try_action(action);
+		if (this.client === undefined || !event) return false;
 
-			this.ui.carpet.playCard(card, curplr, is_best);
-			this.ui.updateRoundDetails();
+		this.wshandler.send({ Event: event });
+		this.ui.render(this.client.view());
+		return true;
+	}
 
-			if (this.game.fresh_turn()) {
-				if (this.game.setting.allow_table_shows) {
-					let shows = playedcards.get_shows();
-					let sum = 0;
-					for (let show of shows) sum += this.game.ruleset.get_show_value(show);
-					if (sum != 0) this.ui.gameMessage(`Tischweis: ${sum}`, this.game.current_player);
-				}
-			}
+	closeSummary() {
+		if (this.client === undefined) return;
 
-			// Handle Marriage
-			let plr = this.game.player_with_played_marriage();
-			if (plr !== undefined && !this.said_marriage) {
-				this.ui.gameMessage("Stöck", plr);
-				this.said_marriage = true;
-			}
-
-			// Check if round ended
-			if (this.game.should_end() || this.game.round_ended()) {
-				this.ui.updateSummary();
-				this.ui.updatePoints();
-				this.ui.updateOnturn(false);
-				this.ui.hand.setIllegal();
-
-				this.ui.lock_updates = true;
-
-				this.game.update_round_results();
-				this.game.start_new_round([]);
-
-				setTimeout(() => {
-					this.ui.lock_updates = false;
-					this.ui.carpet.clean();
-					this.ui.openSummary();
-				}, 2000);
-			} else {
-				this.ui.updateCurrent(this.game.current_player);
-				this.ui.updatePoints();
-				this.ui.updateOnturn();
-			}
-		} else if ("Announce" in data) {
-			let [pt, misere] = data.Announce;
-
-			this.ui.gameMessage(get_pt_name(pt, misere), this.game.get_announcing_player());
-
-			this.game.announce(pt, misere);
-
-			this.said_marriage = false;
-			this.ui.shown.clear();
-
-			this.ui.closeAnnounceWindow();
-			this.ui.updateRoundDetails();
-			this.ui.updateCurrent(this.game.current_player);
-			this.ui.updateOnturn();
-		} else if ("JokerAnnounce" in data) {
-			let [pt, misere, joker] = data.JokerAnnounce;
-
-			let pt_name = get_pt_name(pt, misere);
-			let announce_msg = `Joker: ${pt_name}`;
-			this.ui.gameMessage(announce_msg, this.game.get_announcing_player());
-
-			this.game.joker_announce(pt, misere, joker);
-
-			this.said_marriage = false;
-			this.ui.shown.clear();
-
-			this.ui.closeAnnounceWindow();
-			this.ui.updateRoundDetails();
-			this.ui.updateCurrent(this.game.current_player);
-			this.ui.updateOnturn();
-		} else if ("ShowPoints" in data) {
-			let [points, plr_id] = data.ShowPoints;
-			this.ui.players.setMessage(`${points}`, plr_id);
-		} else if ("ShowList" in data) {
-			let showlist = data.ShowList;
-
-			for (let pid = 0; pid < this.game.players.length; ++pid) {
-				let shows = showlist[pid];
-				if (shows.length == 0) continue;
-
-				for (let show of shows) this.game.play_show(show, pid);
-				this.ui.setShowMessage(shows, pid);
-			}
-
-			this.ui.updatePoints();
-		} else if ("HasMarriage" in data) {
-			let plr_id = data.HasMarriage;
-			this.game.set_marriage(plr_id);
-		} else if ("GameState" in data) {
-			let [state, handobj, shows]: [Game, object, Show[]] = data.GameState;
-			let hand = Cardset.from_object(handobj);
-
-			let game = Game.from_object(state);
-			if (game) this.game = game;
-			else alert("Could not recover game!");
-			this.ui.game = this.game;
-
-			this.setupUI();
-			if (hand) this.ui.hand.setCards(hand.as_vec());
-
-			this.ui.updateHand(hand);
-			this.ui.hand.setIllegal();
-
-			this.ui.updatePoints();
-			this.ui.updateNames();
-			this.ui.updateOnturn();
-			this.ui.updateRoundDetails();
-
-			if (hand) this.game.players[this.player_id].hand = hand;
-			this.ui.carpet.set_cards(
-				this.game.get_playedcards(),
-				this.game.get_beginplayer(),
-				this.game.bestcard,
-			);
-
-			if (this.game.get_turn() == 0) {
-				for (let show of shows) this.ui.indicateShow(show);
-			}
-			this.ui.showInfo("");
-		} else if ("GameSetting" in data) {
-			let setting = data.GameSetting;
-			this.game = new Game(setting);
-			this.ui.game = this.game;
-
-			this.setupUI();
-			this.ui.updateNames();
-		} else if ("EverythingPlaytype" in data) {
-			let pt = data.EverythingPlaytype;
-
-			let rs = this.game.ruleset;
-			rs.active = pt;
-
-			this.game.ruleset = rs;
-
-			this.ui.updateRoundDetails();
-
-			let msg = get_pt_name(pt, this.game.ruleset.misere);
-			this.ui.gameMessage(msg, this.game.current_player);
-		} else if ("NewCards" in data) {
-			let cards = Cardset.from_object(data.NewCards);
-
-			this.ui.updateHand(cards);
-			this.ui.updateOnturn();
-		} else if ("StartGame" in data) {
-			let plr_id = data.StartGame as PlayerID;
-
-			this.game = new Game(this.game.setting);
-			this.ui.game = this.game;
-
-			this.game.announce_player = plr_id;
-			this.game.current_player = plr_id;
-
-			// Close all windows
-			document
-				.querySelectorAll(".Window")
-				.forEach((el) => ((el as HTMLElement).style.display = "none"));
-
-			this.ui.carpet.clean();
-
-			this.ui.updateHand();
-			this.ui.updatePoints();
-			this.ui.updateRoundDetails();
-			this.ui.showInfo("");
-		} else if ("Bid" in data) {
-			this.game.bid(data.Bid);
-
-			this.ui.updatePoints();
-			this.ui.updateOnturn();
-		} else {
-			console.log(`Ignore event: ${data}`);
-		}
+		this.client.close_summary();
+		this.ui.render(this.client.view());
 	}
 }

@@ -1,28 +1,33 @@
-import { objEquals } from "./utility.js";
 import { PlayerID } from "./wshandler.js";
 
-export class Carpet<Card> {
-	total_player: number;
-	bestcard: undefined | HTMLElement = undefined;
+export type CarpetCard<Card> = {
+	card: Card;
+	plr_id: PlayerID;
+	is_best: boolean;
+};
 
-	rotate: number;
+export class Carpet<Card> {
+	total_player: number = 1;
+	rotate: number = 0;
+
 	container: HTMLElement;
 	content_handler: (card: Card) => HTMLElement;
 
 	radiusX: number = 100;
 	radiusY: number = 100;
 
-	autoclean: undefined | number = undefined;
+	/// The currently displayed cards as JSON
+	shown: string[] = [];
 
-	constructor(
-		num_players: number,
-		rotate: number = 0,
-		content_handler: (card: Card) => HTMLElement,
-	) {
-		this.total_player = num_players;
-		this.rotate = Math.PI / 2.0 + 2.0 * Math.PI * (rotate / num_players);
+	constructor(content_handler: (card: Card) => HTMLElement) {
 		this.container = document.getElementById("carpet")!;
 		this.content_handler = content_handler;
+	}
+
+	setup(num_players: number, own_player: PlayerID) {
+		this.total_player = num_players;
+		this.rotate = Math.PI / 2.0 + 2.0 * Math.PI * (own_player / num_players);
+		this.clean();
 	}
 
 	setDropAction(callback: (card: Card) => void) {
@@ -42,56 +47,42 @@ export class Carpet<Card> {
 			this.container.classList.remove("DragOver");
 
 			let data = e.dataTransfer?.getData("card");
-			if (data === undefined) return;
+			if (!data) return;
 
 			let obj = JSON.parse(data) as Card;
 			callback(obj);
 		};
 	}
 
-	playCard(card: Card, player: PlayerID, newbestcard: boolean) {
-		if (this.autoclean) {
-			if (this.autoclean <= this.container.children.length) this.clean();
-		}
+	/// Display the given cards. Cards which are already there stay untouched.
+	update(cards: CarpetCard<Card>[]) {
+		const keys = cards.map((entry) => JSON.stringify(entry.card));
+		const is_continued = this.shown.every((key, i) => key === keys[i]);
+		if (!is_continued) this.clean();
 
+		const new_cards = cards.slice(this.shown.length);
+		for (const entry of new_cards) this.appendCard(entry.card, entry.plr_id);
+		this.shown = keys;
+
+		Array.from(this.container.children).forEach((ele, i) => {
+			ele.classList.toggle("BestCard", cards[i].is_best);
+		});
+	}
+
+	private appendCard(card: Card, player: PlayerID) {
 		let ele = this.content_handler(card);
 
 		let angle = this.rotate - ((2 * Math.PI) / this.total_player) * player;
 
 		let x = -50 + Math.cos(angle) * this.radiusX;
 		let y = -50 + Math.sin(angle) * this.radiusY;
-		let transform = `translateX(${x}%) translateY(${y}%)`;
 
-		ele.style.transform = transform;
-		if (newbestcard) {
-			if (this.bestcard) this.bestcard.classList.remove("BestCard");
-			this.bestcard = ele;
-			ele.classList.add("BestCard");
-		}
-
+		ele.style.transform = `translateX(${x}%) translateY(${y}%)`;
 		this.container.appendChild(ele);
 	}
 
-	rotate_by_players(shift: number) {
-		this.rotate = Math.PI / 2.0 + ((2 * Math.PI) / this.total_player) * shift;
-	}
-
-	set_cards(cards: Card[], begin_player: PlayerID, bestcard?: Card) {
-		for (let i = 0; i < cards.length; ++i) {
-			let card = cards[i];
-			let best = objEquals(card, bestcard);
-			let plr = (begin_player + i) % this.total_player;
-
-			this.playCard(card, plr, best);
-		}
-	}
-
-	/// Utility functions
 	clean() {
 		this.container.innerHTML = "";
-		this.bestcard = undefined;
-	}
-	get_num_cards() {
-		return this.container.children.length;
+		this.shown = [];
 	}
 }

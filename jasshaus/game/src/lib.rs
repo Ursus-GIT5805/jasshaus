@@ -1,4 +1,6 @@
 pub mod card;
+pub mod client;
+pub mod event;
 pub mod ruleset;
 #[cfg(feature = "server")]
 pub mod server;
@@ -1261,7 +1263,8 @@ impl Game {
 
 	/// Returns true when the given player can show
 	pub fn can_show(&self, player_id: usize) -> bool {
-		self.current_player == player_id && self.get_turn() < 1 && self.is_playing()
+		let is_on_turn = self.current_player == player_id && self.is_playing();
+		self.setting.allow_shows && is_on_turn && self.get_turn() == 0
 	}
 
 	/// Returns true when the given player can bid
@@ -1297,11 +1300,6 @@ impl Game {
 	/// Returns true when the given player can announce
 	pub fn can_announce(&self, player_id: usize) -> bool {
 		!self.is_announced() && self.get_announcing_player() == player_id
-	}
-
-	/// Returns a vector of cards which are on the board
-	pub fn get_playedcards(&self) -> Vec<Card> {
-		self.played_cards.clone()
 	}
 
 	/// Returns the team of the currently active player
@@ -1346,16 +1344,5 @@ impl Game {
 		}
 
 		out
-	}
-}
-
-#[cfg(target_family = "wasm")]
-#[wasm_bindgen]
-impl Game {
-	pub fn from_object(obj: JsValue) -> Option<Self> {
-		match serde_wasm_bindgen::from_value::<Self>(obj) {
-			Ok(game) => Some(game),
-			Err(_) => None,
-		}
 	}
 }

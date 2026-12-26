@@ -4,21 +4,10 @@ use game_server::socket_message::SocketMessage;
 use rand::prelude::SliceRandom;
 use rand::Rng;
 
+use crate::event::GameError;
 use crate::*;
 use game_server::room::{client::*, *};
 use Event::*;
-
-#[derive(Clone, Copy, Debug, thiserror::Error)]
-pub enum GameError {
-	#[error("Made illegal action")]
-	IllegalPlay,
-
-	#[error("Game doesn't allow this action")]
-	InvalidTiming,
-
-	#[error("Player is not on turn")]
-	NotOnTurn,
-}
 
 #[derive(Clone)]
 pub struct JassRoom {
@@ -43,6 +32,8 @@ impl TryFrom<Setting> for JassRoom {
 	}
 }
 
+// Random choices ------
+
 impl JassRoom {
 	fn get_first_announceplayer(&self) -> usize {
 		match self.game.setting.startcondition {
@@ -59,240 +50,137 @@ impl JassRoom {
 		}
 	}
 
+	fn get_random_hands(&self) -> Vec<Cardset> {
+		let mut cards = all_cards();
+		let mut rng = rand::thread_rng();
+		cards.shuffle(&mut rng);
+
+		let plrs = self.game.players.len();
+		let cards_per_player = cards.len() / plrs;
+		let mut hands = vec![Cardset::default(); plrs];
+
+		// FIXME: Handle if the number of cards isn't divisible by the number of players
+		for (i, card) in cards.into_iter().enumerate() {
+			hands[i / cards_per_player].insert(card);
+		}
+
+		hands
+	}
+
+	// TODO also randomly decide joker
+	fn get_random_announcement(&self) -> Event {
+		let setting = &self.game.setting;
+		let playtypes: Vec<Playtype> = setting
+			.playtype
+			.iter()
+			.enumerate()
+			.filter(|(_, pt)| pt.allow)
+			.filter_map(|(id, _)| Playtype::from_id(id))
+			.collect();
+
+		let mut rng = rand::thread_rng();
+		let playtype = *playtypes.choose(&mut rng).unwrap_or(&Playtype::Updown);
+		let misere = setting.allow_misere && rng.gen_bool(0.5);
+
+		Announce(playtype, misere)
+	}
+
+	fn get_random_active_playtype(&self) -> Playtype {
+		let choices = [
+			Playtype::Updown,
+			Playtype::Downup,
+			Playtype::Color(0),
+			Playtype::Color(1),
+			Playtype::Color(2),
+			Playtype::Color(3),
+		];
+
+		let mut rng = rand::thread_rng();
+		*choices.choose(&mut rng).unwrap_or(&Playtype::Updown)
+	}
+}
+
+// Events ------
+
+impl JassRoom {
+	/// Apply the event and send it to everyone
+	async fn broadcast(&mut self, clients: &mut ClientHandler, event: Event, plr_id: PlayerID) {
+		self.game.handle_event(event.clone(), plr_id);
+		clients.ev_send_to_all(event).await;
+	}
+
+	fn deal_cards(&mut self) {
+		let hands = self.get_random_hands();
+		self.game.start_new_round(hands);
+	}
+
+	/// Start the round with the cards that were dealt before
 	async fn start_round(&mut self, clients: &mut ClientHandler) {
-		let cards = {
-			let mut cards = all_cards();
-			let mut rng = rand::thread_rng();
-			cards.shuffle(&mut rng);
-
-			let plrs = self.game.players.len();
-			let cards_per_player = cards.len() / plrs;
-			let mut out = vec![Cardset::default(); plrs];
-
-			// FIXME: Handle if the number of cards isn't divisible by the number of players
-			for (i, card) in cards.into_iter().enumerate() {
-				out[i / cards_per_player].insert(card);
-			}
-
-			out
-		};
-
-		self.game.start_new_round(cards);
-
 		for (_, client) in clients.iter_mut() {
 			let plr_id = client.player_id;
 			let ev = SocketMessage::Event(NewCards(self.game.players[plr_id].hand));
 			client.send(ev).await;
 		}
 
-		match self.game.setting.announce {
-			AnnounceRule::Random => {
-				if !self.game.should_end() {
-					let pt_ids: Vec<_> = self
-						.game
-						.setting
-						.playtype
-						.iter()
-						.enumerate()
-						.filter(|(_, pt)| pt.allow)
-						.map(|(i, _)| i)
-						.collect();
-
-					let (pt, misere) = {
-						let mut rng = rand::thread_rng();
-
-						let pt = {
-							let id = *pt_ids.choose(&mut rng).unwrap_or(&0);
-							Playtype::from_id(id).unwrap_or(Playtype::Updown)
-						};
-
-						let misere = if self.game.setting.allow_misere {
-							rng.gen_bool(0.5)
-						} else {
-							false
-						};
-
-						(pt, misere)
-					};
-
-					// TODO also randomly decide joker
-					self.handle_announce(clients, pt, misere, None).await;
-				}
-			}
-			_ => {}
+		let is_random = self.game.setting.announce == AnnounceRule::Random;
+		if is_random && !self.game.should_end() {
+			let event = self.get_random_announcement();
+			let plr_id = self.game.current_player;
+			self.announce(clients, event, plr_id).await;
 		}
 	}
 
-	async fn play_card(
-		&mut self,
-		clients: &mut ClientHandler,
-		card: Card,
-		plr_id: usize,
-	) -> Result<(), GameError> {
-		// Check for basic cheating
-		if !self.game.is_playing() {
-			return Err(GameError::InvalidTiming);
-		}
-		if self.game.current_player != plr_id {
-			return Err(GameError::NotOnTurn);
-		}
-		if !self
-			.game
-			.is_legal_card(&self.game.players[plr_id].hand, card)
-		{
-			return Err(GameError::IllegalPlay);
-		}
-
-		// Handle shows
+	async fn play_card(&mut self, clients: &mut ClientHandler, card: Card, plr_id: PlayerID) {
 		if self.game.get_turn() == 0 {
-			let shows = self.game.players[plr_id].shows.clone();
-			let points = shows
-				.into_iter()
-				.map(|s| self.game.ruleset.get_show_value(s))
-				.max()
-				.unwrap_or(0);
-
-			if 0 < points {
-				clients.ev_send_to_all(ShowPoints(points, plr_id)).await;
-			}
+			self.send_show_points(clients, plr_id).await;
 		}
 
-		self.game.play_card(card);
+		self.game.handle_event(PlayCard(card), plr_id);
 
-		if self.game.get_turn() == 1 && self.game.setting.allow_shows {
-			if self.game.fresh_turn() {
-				let shows: Vec<Vec<Show>> = self
-					.game
-					.players
-					.iter()
-					.map(|plr| plr.shows.clone())
-					.collect();
-
-				clients.ev_send_to_all(ShowList(shows)).await;
-			}
+		// The clients need all shows before the card which ends the first turn
+		if self.game.get_turn() == 1 && self.game.fresh_turn() && self.game.setting.allow_shows {
+			let players = self.game.players.iter();
+			let shows: Vec<Vec<Show>> = players.map(|plr| plr.shows.clone()).collect();
+			clients.ev_send_to_all(ShowList(shows)).await;
 		}
 
 		clients.ev_send_to_all(PlayCard(card)).await;
 
-		if let Playtype::Everything = self.game.ruleset.playtype {
-			if self.game.num_played_cards() == 0 && !self.game.round_ended() {
-				let choices = vec![
-					Playtype::Updown,
-					Playtype::Downup,
-					Playtype::Color(0),
-					Playtype::Color(1),
-					Playtype::Color(2),
-					Playtype::Color(3),
-				];
-				let ele = {
-					let mut rng = rand::thread_rng();
-					*choices.choose(&mut rng).unwrap_or(&Playtype::Updown)
-				};
-
-				self.game.ruleset.active = ele;
-				clients.ev_send_to_all(EverythingPlaytype(ele)).await;
-			}
+		let is_everything = self.game.ruleset.playtype == Playtype::Everything;
+		if is_everything && self.game.fresh_turn() && !self.game.round_ended() {
+			let event = EverythingPlaytype(self.get_random_active_playtype());
+			self.broadcast(clients, event, plr_id).await;
 		}
 
-		let start_new_round = !self.game.should_end() && self.game.round_ended();
-
-		if start_new_round {
+		if self.game.round_ended() && !self.game.should_end() {
 			self.game.update_round_results();
+			self.deal_cards();
 			self.start_round(clients).await;
 		}
-
-		Ok(())
 	}
 
-	async fn handle_announce(
-		&mut self,
-		clients: &mut ClientHandler,
-		pt: Playtype,
-		misere: bool,
-		joker: Option<usize>,
-	) {
-		let ev = match joker {
-			Some(joker) => {
-				self.game.joker_announce(pt, misere, joker);
-				JokerAnnounce(pt, misere, joker)
-			}
-			None => {
-				self.game.announce(pt, misere);
-				Announce(pt, misere)
-			}
-		};
-		clients.ev_send_to_all(ev).await;
+	/// Tell everyone the points of the player's best show
+	async fn send_show_points(&self, clients: &mut ClientHandler, plr_id: PlayerID) {
+		let shows = self.game.players[plr_id].shows.iter();
+		let points = shows
+			.map(|show| self.game.ruleset.get_show_value(*show))
+			.max()
+			.unwrap_or(0);
 
-		if let Some(plr) = self.game.player_with_marriage() {
-			let team = self.game.players[plr].team_id;
+		if 0 < points {
+			clients.ev_send_to_all(ShowPoints(points, plr_id)).await;
+		}
+	}
+
+	async fn announce(&mut self, clients: &mut ClientHandler, event: Event, plr_id: PlayerID) {
+		self.broadcast(clients, event, plr_id).await;
+
+		if let Some(marriage_plr) = self.game.player_with_marriage() {
+			let team = self.game.players[marriage_plr].team_id;
 			if self.game.marriage_would_win(team) {
-				clients.ev_send_to_all(HasMarriage(plr)).await;
+				clients.ev_send_to_all(HasMarriage(marriage_plr)).await;
 			}
 		}
-	}
-
-	async fn announce(
-		&mut self,
-		clients: &mut ClientHandler,
-		pt: Playtype,
-		misere: bool,
-		plr_id: usize,
-		joker: Option<usize>,
-	) -> Result<(), GameError> {
-		if !self.game.can_announce(plr_id) {
-			return Err(GameError::NotOnTurn);
-		}
-		if !self.game.legal_announcement(pt, misere, joker) {
-			return Err(GameError::IllegalPlay);
-		}
-
-		self.handle_announce(clients, pt, misere, joker).await;
-		Ok(())
-	}
-
-	async fn pass(&mut self, clients: &mut ClientHandler, plr_id: usize) -> Result<(), GameError> {
-		if !self.game.can_pass(plr_id) {
-			return Err(GameError::NotOnTurn);
-		}
-
-		self.game.pass();
-		clients.ev_send_to_all(Pass).await;
-		Ok(())
-	}
-
-	async fn play_show(
-		&mut self,
-		_clients: &mut ClientHandler,
-		show: Show,
-		plr_id: usize,
-	) -> Result<(), GameError> {
-		if !self.game.can_show(plr_id) {
-			return Err(GameError::InvalidTiming);
-		}
-		if let Err(_) = self.game.players[plr_id].hand.has_show(show) {
-			return Err(GameError::IllegalPlay);
-		}
-		if self.game.players[plr_id].shows.iter().any(|s| *s == show) {
-			return Err(GameError::IllegalPlay);
-		}
-
-		self.game.play_show(show, plr_id);
-		Ok(())
-	}
-
-	async fn bid(
-		&mut self,
-		clients: &mut ClientHandler,
-		bid: i32,
-		plr_id: usize,
-	) -> Result<(), GameError> {
-		if !self.game.can_bid(plr_id) {
-			return Err(GameError::NotOnTurn);
-		}
-
-		self.game.bid(bid);
-		clients.ev_send_to_all(Bid(bid)).await;
-		Ok(())
 	}
 }
 
@@ -304,7 +192,13 @@ impl ServerRoom<Event> for JassRoom {
 		let ranking = self.game.rank_teams();
 		self.game = Game::new(self.game.setting.clone());
 
-		let annplr = if self.starts == 0 || self.game.setting.apply_startcondition_on_revanche {
+		// The starting card can only be found after dealing
+		self.deal_cards();
+
+		let apply_startcondition =
+			self.starts == 0 || self.game.setting.apply_startcondition_on_revanche;
+
+		let annplr = if apply_startcondition {
 			self.get_first_announceplayer()
 		} else {
 			let mut rng = rand::thread_rng();
@@ -353,17 +247,14 @@ impl ServerRoom<Event> for JassRoom {
 			return Ok(());
 		}
 
+		self.game.check_event(&event, plr_id)?;
+
 		match event {
-			PlayCard(card) => self.play_card(clients, card, plr_id).await?,
-			Announce(pt, misere) => self.announce(clients, pt, misere, plr_id, None).await?,
-			JokerAnnounce(pt, misere, joker) => {
-				self.announce(clients, pt, misere, plr_id, Some(joker))
-					.await?
-			}
-			Pass => self.pass(clients, plr_id).await?,
-			PlayShow(show) => self.play_show(clients, show, plr_id).await?,
-			Bid(bid) => self.bid(clients, bid, plr_id).await?,
-			_ => {}
+			PlayCard(card) => self.play_card(clients, card, plr_id).await,
+			Announce(..) | JokerAnnounce(..) => self.announce(clients, event, plr_id).await,
+			// Shows stay secret until the first turn ends
+			PlayShow(_) => self.game.handle_event(event, plr_id),
+			_ => self.broadcast(clients, event, plr_id).await,
 		}
 
 		Ok(())

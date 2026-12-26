@@ -419,18 +419,3 @@ pub fn parse_show(item: Vec<Card>) -> Option<Show> {
 		_ => None,
 	}
 }
-
-#[cfg(target_family = "wasm")]
-#[wasm_bindgen]
-impl Cardset {
-	pub fn from_list(item: Vec<Card>) -> Self {
-		Self::from(item)
-	}
-
-	pub fn from_object(obj: JsValue) -> Option<Self> {
-		match serde_wasm_bindgen::from_value(obj) {
-			Ok(r) => Some(r),
-			Err(_) => None,
-		}
-	}
-}

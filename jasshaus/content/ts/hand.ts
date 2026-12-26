@@ -6,7 +6,7 @@ export class Hand<Card extends object> {
 	container: HTMLElement;
 	cards_gen: number = 0;
 	content_handler: (ele: Card) => HTMLElement;
-	play_handler: (ele: Card) => boolean;
+	play_handler: (ele: Card) => void;
 
 	selecting: boolean = false;
 	allow_reshuffling: boolean = false;
@@ -17,7 +17,7 @@ export class Hand<Card extends object> {
 	constructor(
 		container: HTMLElement,
 		content_handler: (ele: Card) => HTMLElement,
-		play_handler: (ele: Card) => boolean,
+		play_handler: (ele: Card) => void,
 	) {
 		this.container = container;
 		this.content_handler = content_handler;
@@ -60,20 +60,15 @@ export class Hand<Card extends object> {
 		ele.setAttribute("id", id);
 		ele.setAttribute("draggable", "true");
 
-		let on_play = () => {
-			let can_play = !ele.classList.contains("Illegal") && !this.selecting;
-
-			if (can_play && this.play_handler(card)) ele.remove();
-		};
-
 		ele.addEventListener("click", () => {
 			if (this.selecting) {
 				ele.classList.toggle("Selected");
-			} else {
-				if (ele.classList.contains("Illegal")) return;
-				if (!this.allow_clicks) return;
-				on_play();
+				return;
 			}
+
+			// The card is removed by update(), as soon as the server confirms it
+			const is_legal = !ele.classList.contains("Illegal");
+			if (is_legal && this.allow_clicks) this.play_handler(card);
 		});
 
 		ele.onmouseenter = (e) => {
@@ -197,6 +192,23 @@ export class Hand<Card extends object> {
 		for (let card of cards) this.appendCard(card);
 	}
 
+	/// Only change what's different, so dragging and selecting isn't interrupted
+	update(cards: Card[]) {
+		const old_cards = this.getCards();
+		const old_keys = new Set(old_cards.map((card) => JSON.stringify(card)));
+		const new_keys = new Set(cards.map((card) => JSON.stringify(card)));
+
+		const has_new_cards = cards.some((card) => !old_keys.has(JSON.stringify(card)));
+		if (has_new_cards) {
+			this.setCards(cards);
+			return;
+		}
+
+		for (const card of old_cards) {
+			if (!new_keys.has(JSON.stringify(card))) this.erase(card);
+		}
+	}
+
 	/// Determine for each card if it's legal
 	setLegality(handler: (card: Card) => boolean) {
 		Array.from(this.container.children).forEach((child) => {
@@ -236,10 +248,5 @@ export class Hand<Card extends object> {
 			});
 
 		return iter;
-	}
-
-	/// Set all cards to illegal
-	setIllegal() {
-		this.setLegality(() => false);
 	}
 }

@@ -9,28 +9,83 @@ import {
 	show_to_ele,
 } from "./jass.js";
 import {
-	get_num_playtypes,
+	Card,
+	Effect,
+	Event as GameEvent,
+	Playtype,
+	PointSource,
+	Setting,
+	Show,
+	TeamSummary,
+	View,
+	all_cards,
+	extract_shows,
+	get_card_id,
 	get_playtype_id,
 	must_bid,
-	extract_shows,
 } from "../pkg/jasshaus_game.js";
-import { Playtype, playtype_from_id, Card, Cardset, Game, Show } from "../pkg/jasshaus_game.js";
 import { CirclePlayer } from "./players.js";
-import { objEquals } from "./utility.js";
+import { getEle, objEquals } from "./utility.js";
 import { PlayerID } from "./wshandler.js";
 import { Carpet } from "./carpet.js";
 
-const announceWindow = document.getElementById("announceWindow")!;
-const roundSummary = document.getElementById("roundSummary")!;
+const announceWindow = getEle("announceWindow");
+const bidWindow = getEle("bidWindow");
+const bidInput = getEle<HTMLInputElement>("bidInput");
+const roundWindow = getEle("roundWindow");
+const roundSummary = getEle("roundSummary");
+const endWindow = getEle("endWindow");
+const showButton = getEle("showButton");
 
-const I32_MIN = -2147483648;
 const I32_MAX = 2147483647;
+
+/// How long the last trick stays visible before the summary opens
+const SUMMARY_DELAY = 2000;
+
+const POINT_SOURCE_NAMES: Record<PointSource, string> = {
+	Tricks: "Stich",
+	LastTrick: "Letzter Stich",
+	Match: "Match",
+	Shows: "Weis",
+	Marriage: "Stöck",
+};
 
 function setVisibility(ele: HTMLElement, visible: boolean) {
 	ele.style.visibility = visible ? "visible" : "hidden";
 }
 
-function playtype_button(pt: Playtype, mult: number): HTMLElement {
+function setDisplay(ele: HTMLElement, visible: boolean, display: string = "block") {
+	ele.style.display = visible ? display : "none";
+}
+
+/// Set the text of all elements with the given text-attribute
+function setText(name: string, text: string | number) {
+	document.querySelectorAll(`*[text="${name}"]`).forEach((ele) => (ele.textContent = String(text)));
+}
+
+function createSpan(text: string, name?: string): HTMLElement {
+	const span = document.createElement("span");
+	span.textContent = text;
+	if (name !== undefined) span.setAttribute("text", name);
+	return span;
+}
+
+function createImageButton(img_src: string, text: string, onclick: () => void): HTMLElement {
+	const button = document.createElement("div");
+	button.addEventListener("click", onclick);
+
+	const img = document.createElement("img");
+	img.setAttribute("src", img_src);
+	button.appendChild(img);
+
+	const a = document.createElement("a");
+	a.textContent = text;
+	button.appendChild(a);
+
+	return button;
+}
+
+function createPlaytypeButton(pt: Playtype, mult: number): HTMLElement {
 	let id = get_playtype_id(pt);
 
 	let name = get_pt_name(pt);
@@ -64,368 +119,265 @@ function playtype_button(pt: Playtype, mult: number): HTMLElement {
 	return ele;
 }
 
+function createSummaryRow(title: string, points: number | string): HTMLElement {
+	const is_positive = typeof points === "number" && points > 0;
+	const prefix = is_positive ? "+" : "";
+
+	const title_a = document.createElement("a");
+	// title_a.style.float = "left"; // for some reason breaks stuff
+	title_a.textContent = title;
+
+	const points_a = document.createElement("a");
+	points_a.style.float = "right";
+	points_a.textContent = prefix + points;
+
+	const row = document.createElement("div");
+	row.appendChild(title_a);
+	row.appendChild(points_a);
+	return row;
+}
+
+/// Display all cards, where the ones not won are darkened
+function createSummaryCards(won_cards: Card[]): HTMLElement {
+	const won_ids = new Set(won_cards.map((card) => get_card_id(card)));
+	const rows = new Map<number, HTMLElement>();
+
+	const cardlist = document.createElement("div");
+	cardlist.classList.add("SummaryCards");
+
+	for (const card of all_cards()) {
+		let row = rows.get(card.color);
+		if (row === undefined) {
+			row = document.createElement("div");
+			rows.set(card.color, row);
+			cardlist.appendChild(row);
+		}
+
+		const ele = get_card_ele(card);
+		if (!won_ids.has(get_card_id(card))) ele.style.filter = "brightness(50%)";
+		row.appendChild(ele);
+	}
+
+	return cardlist;
+}
+
+/// Displays the view of the GameClient. It doesn't know any rules.
 export class UI {
 	player_id: PlayerID = 0;
 
-	game: Game;
+	/// Set by setup() and render(), nothing is displayed before that
+	view!: View;
+
 	players: CirclePlayer = new CirclePlayer();
 	player_names = new Map<PlayerID, string>();
 
-	lock_updates: boolean = false;
-
 	hand: Hand<Card>;
-	carpet = new Carpet<Card>(0, 0, get_card_ele);
-	newcards: undefined | Cardset = undefined;
+	carpet = new Carpet<Card>(get_card_ele);
 
 	joker_id: undefined | number = undefined;
 
-	shown = new Set<string>();
+	/// Try to do an action. Returns false if it's illegal.
+	act: (action: GameEvent) => boolean;
 
-	constructor(onplay: (card: Card) => boolean, game: Game) {
-		this.game = game;
+	constructor(act: (action: GameEvent) => boolean, onclosesummary: () => void) {
+		this.act = act;
 
-		this.hand = new Hand<Card>(document.getElementById("cards")!, get_card_ele, onplay);
+		const onplay = (card: Card) => {
+			if (!this.is_window_open()) this.act({ PlayCard: card });
+		};
+
+		this.hand = new Hand<Card>(getEle("cards"), get_card_ele, onplay);
 		this.hand.indicate_new = false;
 
+		this.carpet.radiusY = 50;
 		this.carpet.setDropAction((card) => {
-			if (this.hand.selecting) return;
-			if (onplay(card)) this.hand.erase(card);
+			if (!this.hand.selecting) onplay(card);
 		});
+
+		getEle("closeSummary").addEventListener("click", onclosesummary);
+		getEle("bidButton").addEventListener("click", () => this.sendBid());
+		showButton.addEventListener("click", () => this.toggleShowMode());
 	}
 
 	// ===== Setups =====
 
-	setupInterface(player_id: PlayerID, game: Game) {
-		this.game = game;
-		let num_players = this.game.players.length;
+	/// Create everything that only depends on the setting
+	setup(setting: Setting, view: View) {
+		this.view = view;
+		this.carpet.setup(setting.num_players, this.player_id);
 
-		this.carpet = new Carpet<Card>(num_players, player_id, get_card_ele);
-		this.carpet.radiusY = 50;
-		this.carpet.autoclean = num_players;
-
-		this.setupGamedetails();
-		this.setupSummary();
-
-		this.showInfo("Wait for other players...");
+		this.setupTitle(setting);
+		this.setupTeams(setting);
+		this.setupAnnounce(setting);
+		this.updateNames();
 	}
 
-	setupAnnounce(
-		announceCallback: (pt: Playtype, misere: boolean, joker: undefined | number) => void,
-		passCallback: () => void,
-	) {
-		let pts = announceWindow.querySelector("#announcePT")!;
-		pts.innerHTML = "";
-		let cpts = announceWindow.querySelector("#announcePTCol")!;
-		cpts.innerHTML = "";
+	private setupTitle(setting: Setting) {
+		const title = getEle("gameTitle");
+		const end = setting.end_condition;
+		title.innerHTML = "";
 
-		// Display Playtypes
-		for (let id = 0; id < get_num_playtypes(); id++) {
-			let setting = this.game.setting.playtype[id];
-			if (!setting.allow) continue;
-
-			let pt = playtype_from_id(id);
-			if (pt === undefined) continue;
-
-			let mult = setting.multiplier;
-
-			let but = playtype_button(pt, mult);
-			let callback = () => {
-				let misere = announceWindow.classList.contains("Misere");
-				let joker = this.joker_id;
-
-				announceCallback(pt, misere, joker);
-			};
-			but.addEventListener("click", callback);
-
-			// Append it
-			if (pt.hasOwnProperty("Color")) cpts.appendChild(but);
-			else pts.appendChild(but);
-		}
-
-		/// Display Jokers
-		let ann = this.game.setting.announce;
-
-		if (typeof ann === "object" && ann.hasOwnProperty("Onetime")) {
-			let row = announceWindow.querySelector("#jokers")!;
-			row.innerHTML = "";
-
-			let onetime = ann["Onetime"];
-			let num_jokers = onetime.jokers.length;
-
-			for (let i = 0; i < num_jokers; ++i) {
-				const mult = onetime.jokers[i].multiplier;
-				const text = `Joker ${mult}x`;
-
-				const joker_idx = i;
-
-				let click = () => {
-					if (this.joker_id === joker_idx) {
-						announceWindow.classList.remove("Joker");
-						this.joker_id = undefined;
-						return;
-					}
-
-					announceWindow.classList.add("Joker");
-					let jokerMult = announceWindow.querySelector(".JokerMult");
-					if (jokerMult) jokerMult.textContent = ` (${mult}x)`;
-					this.joker_id = joker_idx;
-				};
-
-				let button = document.createElement("div");
-				button.addEventListener("click", click);
-				button.setAttribute("id", `joker${i}`);
-
-				let img = document.createElement("img");
-				img.setAttribute("src", JOKER_IMG);
-				button.appendChild(img);
-
-				let a = document.createElement("a");
-				a.textContent = text;
-				button.appendChild(a);
-
-				row.appendChild(button);
-			}
-		}
-
-		/// Display Pass & Misere
-		let passmisere = announceWindow.querySelector("#passmisere")!;
-		passmisere.innerHTML = "";
-
-		if (this.game.setting.allow_misere) {
-			let click = () => announceWindow.classList.toggle("Misere");
-
-			let but = document.createElement("div");
-			but.addEventListener("click", click);
-
-			let img = document.createElement("img");
-			img.setAttribute("src", MISERE_IMG);
-			but.appendChild(img);
-
-			let a = document.createElement("a");
-			a.textContent = "Misère";
-			but.appendChild(a);
-
-			passmisere.appendChild(but);
-		}
-
-		// Display Pass Button
-		if (this.game.setting.allow_pass) {
-			let but = document.createElement("div");
-			but.addEventListener("click", passCallback);
-			but.setAttribute("id", "passButton");
-
-			let img = document.createElement("img");
-			img.setAttribute("src", PASS_IMG);
-			but.appendChild(img);
-
-			let a = document.createElement("a");
-			a.textContent = "Schieben";
-			but.appendChild(a);
-
-			passmisere.appendChild(but);
-		}
-	}
-
-	updateAnnounce() {
-		for (let id = 0; id < get_num_playtypes(); ++id) {
-			let pt = playtype_from_id(id);
-			if (pt === undefined) continue;
-
-			let normal = this.game.legal_announcement(pt, false, undefined);
-			let misere = this.game.legal_announcement(pt, true, undefined);
-
-			let ele = announceWindow.querySelector(`#pt${id}`) as HTMLElement;
-			if (ele) {
-				ele.classList.toggle("NormalHide", !normal);
-				ele.classList.toggle("MisereHide", !misere);
-			}
-		}
-
-		let ann = this.game.setting.announce;
-		if (typeof ann === "object") {
-			let num_jokers = ann.Onetime.jokers.length;
-
-			for (let i = 0; i < num_jokers; ++i) {
-				let ele = announceWindow.querySelector(`#joker${i}`) as HTMLElement;
-				if (ele) {
-					let legal = this.game.joker_legal(i);
-					setVisibility(ele, legal);
-				}
-			}
-		}
-	}
-
-	setupSummary() {
-		document.getElementById("closeSummary")?.addEventListener("click", () => {
-			document.getElementById("roundWindow")!.style.display = "none";
-
-			if (!this.game.should_end()) this.updateRound();
-			this.updatePoints();
-			this.updateRoundDetails();
-			this.updateHand();
-
-			if (this.game.should_end()) this.openEndwindow();
-			else {
-				this.updateCurrent(this.game.current_player);
-				this.updateOnturn();
-			}
-		});
-	}
-
-	setupBiding(callback: (bid: number) => void) {
-		document.getElementById("bidButton")?.addEventListener("click", () => {
-			let input = document.getElementById("bidInput") as HTMLInputElement;
-			let val = Number(input.value);
-			if (isNaN(val)) return;
-
-			const team = this.game.players[this.player_id].team_id;
-			const target = this.game.teams[team].target;
-
-			if (target && val < target) return;
-			if (I32_MAX < val) return;
-
-			callback(val);
-
-			document.getElementById("bidWindow")!.style.display = "none";
-		});
-	}
-
-	/// Setup the button to show
-	setupShowButton(callback: (show: Show) => void) {
-		let infoMessage = (msg: string) => this.players.setMessage(msg, this.player_id, 2000);
-
-		let showButton = document.getElementById("showButton")!;
-
-		showButton.addEventListener("click", () => {
-			if (this.hand.selecting) {
-				let cards = this.hand.get_selected();
-				let shows = extract_shows(cards);
-
-				if (shows.length == 0) {
-					infoMessage("Dies ist kein Weis!");
-				} else {
-					let cardset = Cardset.from_list(this.hand.getCards());
-
-					let show_gained = 0;
-					let incomplete_shows = 0;
-
-					for (let show of shows) {
-						let has_show = true;
-						let strshow = JSON.stringify(show);
-
-						try {
-							cardset.has_show(show);
-						} catch (e) {
-							has_show = false;
-						}
-
-						if (this.shown.has(strshow)) continue;
-
-						if (!has_show) incomplete_shows += 1;
-						else {
-							this.indicateShow(show);
-							callback(show);
-							show_gained += 1;
-						}
-					}
-
-					if (show_gained == 0 && 0 < incomplete_shows) {
-						infoMessage("Du kannst noch mehr weisen ;)");
-					}
-				}
-			}
-
-			if (this.hand.selectMode()) {
-				this.hand.setLegality(() => true);
-				showButton.textContent = "Fertig";
-			} else {
-				let cardset = Cardset.from_list(this.hand.getCards());
-				this.hand.setLegality((card: Card) => this.game.is_legal_card(cardset, card));
-				showButton.textContent = "Weisen";
-			}
-		});
-	}
-
-	setupGamedetails() {
-		let num_teams = this.game.teams.length;
-		let setting = this.game.setting;
-
-		let end = setting.end_condition;
-		let gameTitle = document.getElementById("gameTitle")!;
-		gameTitle.innerHTML = "";
 		if (end === "None") {
-			gameTitle.textContent = "Jass";
+			title.textContent = "Jass";
+		} else if ("Points" in end) {
+			title.textContent = `Punkte ${end.Points}`;
 		} else {
-			if ("Points" in end) gameTitle.textContent = "Punkte " + end.Points;
-			if ("Rounds" in end) {
-				let s1 = document.createElement("span");
-				s1.textContent = "Runde ";
-				let s2 = document.createElement("span");
-				s2.setAttribute("text", "game_rounds");
-				let s3 = document.createElement("span");
-				s3.textContent = "/" + end.Rounds;
-				gameTitle.appendChild(s1);
-				gameTitle.appendChild(s2);
-				gameTitle.appendChild(s3);
-			}
+			title.appendChild(createSpan("Runde "));
+			title.appendChild(createSpan("", "game_rounds"));
+			title.appendChild(createSpan(`/${end.Rounds}`));
 		}
+	}
 
-		// Create an entry for each team
-		let gameTeams = document.getElementById("gameTeams")!;
-		gameTeams.innerHTML = "";
-		for (let team = 0; team < num_teams; team++) {
-			let plrs = this.game.get_players_of_team(team);
+	private setupTeams(setting: Setting) {
+		const container = getEle("gameTeams");
+		container.innerHTML = "";
 
-			let ele = document.createElement("div");
+		this.view.teams.forEach((team, team_id) => {
+			const ele = document.createElement("div");
 
-			for (const [i, pid] of plrs.entries()) {
-				let s = document.createElement("span");
-				s.setAttribute("text", `short_player${pid}`);
-				s.textContent = "???";
-				ele.appendChild(s);
-				if (i + 1 < plrs.length) {
-					let plus = document.createElement("span");
-					plus.textContent = " + ";
-					ele.appendChild(plus);
-				}
-			}
+			team.players.forEach((plr_id, i) => {
+				if (i > 0) ele.appendChild(createSpan(" + "));
+				ele.appendChild(createSpan("???", `short_player${plr_id}`));
+			});
 
-			let colon = document.createElement("span");
-			colon.textContent = ": ";
-			ele.appendChild(colon);
+			ele.appendChild(createSpan(": "));
+			ele.appendChild(createSpan("0", `points_team${team_id}`));
 
-			let pts = document.createElement("span");
-			pts.textContent = "0";
-			pts.setAttribute("text", `points_team${team}`);
-			ele.appendChild(pts);
-
-			let gainpoints = document.createElement("span");
-			gainpoints.innerHTML = ` (<span text="gainpoints_team${team}"></span>)`;
-			ele.appendChild(gainpoints);
+			ele.appendChild(createSpan(" ("));
+			ele.appendChild(createSpan("", `gainpoints_team${team_id}`));
+			ele.appendChild(createSpan(")"));
 
 			if (must_bid(setting)) {
-				let bid = document.createElement("span");
-				bid.innerHTML = ` [<span text="target_team${team}"></span>]`;
-				ele.appendChild(bid);
+				ele.appendChild(createSpan(" ["));
+				ele.appendChild(createSpan("", `target_team${team_id}`));
+				ele.appendChild(createSpan("]"));
 			}
 
-			gameTeams.appendChild(ele);
+			container.appendChild(ele);
+		});
+	}
+
+	private setupAnnounce(setting: Setting) {
+		const pts = getEle("announcePT");
+		const color_pts = getEle("announcePTCol");
+		const jokers = getEle("jokers");
+		const passmisere = getEle("passmisere");
+
+		for (const row of [pts, color_pts, jokers, passmisere]) row.innerHTML = "";
+
+		for (const option of this.view.playtypes) {
+			const pt = option.playtype;
+			const button = createPlaytypeButton(pt, option.multiplier);
+			button.addEventListener("click", () => this.announce(pt));
+
+			const is_color = typeof pt === "object" && "Color" in pt;
+			const row = is_color ? color_pts : pts;
+			row.appendChild(button);
+		}
+
+		this.view.jokers.forEach((joker, id) => {
+			const text = `Joker ${joker.multiplier}x`;
+			const button = createImageButton(JOKER_IMG, text, () => {
+				this.toggleJoker(id, joker.multiplier);
+			});
+			button.setAttribute("id", `joker${id}`);
+			jokers.appendChild(button);
+		});
+
+		if (setting.allow_misere) {
+			const toggle = () => announceWindow.classList.toggle("Misere");
+			passmisere.appendChild(createImageButton(MISERE_IMG, "Misère", toggle));
+		}
+
+		if (setting.allow_pass) {
+			const button = createImageButton(PASS_IMG, "Schieben", () => this.act("Pass"));
+			button.setAttribute("id", "passButton");
+			passmisere.appendChild(button);
 		}
 	}
 
-	// ===== Updates =====
+	// ===== Actions =====
 
-	/// Indicate the show on the Turnindicator (these are the shows
-	/// you, the player, show.)
-	indicateShow(show: Show) {
-		let ele = show_to_ele(show);
-		let showstr = JSON.stringify(show);
+	private announce(pt: Playtype) {
+		const misere = announceWindow.classList.contains("Misere");
 
-		document.getElementById("showqueue")?.appendChild(ele);
-		this.shown.add(showstr);
+		if (this.joker_id === undefined) this.act({ Announce: [pt, misere] });
+		else this.act({ JokerAnnounce: [pt, misere, this.joker_id] });
 	}
 
-	setShowMessage(shows: Show[], plr: PlayerID) {
+	private toggleJoker(id: number, multiplier: number) {
+		const is_active = this.joker_id !== id;
+		this.joker_id = is_active ? id : undefined;
+
+		announceWindow.classList.toggle("Joker", is_active);
+		announceWindow.querySelector(".JokerMult")!.textContent = ` (${multiplier}x)`;
+	}
+
+	private sendBid() {
+		const bid = Number(bidInput.value);
+		if (!Number.isInteger(bid) || I32_MAX < Math.abs(bid)) return;
+
+		this.act({ Bid: bid });
+	}
+
+	private toggleShowMode() {
+		if (this.hand.selecting) this.playSelectedShows();
+
+		this.hand.selectMode();
+		this.renderHand();
+	}
+
+	private playSelectedShows() {
+		const shows = extract_shows(this.hand.get_selected());
+		if (shows.length == 0) {
+			this.infoMessage("Dies ist kein Weis!");
+			return;
+		}
+
+		const already_shown = this.view.shows;
+		const new_shows = shows.filter((show) => !already_shown.some((s) => objEquals(s, show)));
+		const accepted = new_shows.filter((show) => this.act({ PlayShow: show }));
+
+		if (new_shows.length > 0 && accepted.length == 0) {
+			this.infoMessage("Du kannst noch mehr weisen ;)");
+		}
+	}
+
+	// ===== Effects =====
+
+	playEffect(effect: Effect) {
+		if (effect === "SettingChanged") return;
+
+		if (effect === "RoundEnded") {
+			setTimeout(() => this.openSummary(), SUMMARY_DELAY);
+		} else if ("Passed" in effect) {
+			this.players.setMessage("Ich schiebe!", effect.Passed.plr_id);
+		} else if ("Announced" in effect) {
+			const { plr_id, playtype, misere, joker_opt } = effect.Announced;
+			const prefix = typeof joker_opt === "number" ? "Joker: " : "";
+			this.players.setMessage(prefix + get_pt_name(playtype, misere), plr_id);
+		} else if ("ActivePlaytype" in effect) {
+			const { plr_id, playtype } = effect.ActivePlaytype;
+			const name = get_pt_name(playtype, this.view.round.misere) || "";
+
+			this.players.setMessage(name, plr_id);
+		} else if ("ShowPoints" in effect) {
+			this.players.setMessage(`${effect.ShowPoints.points}`, effect.ShowPoints.plr_id);
+		} else if ("Shows" in effect) {
+			this.showMessage(effect.Shows.shows, effect.Shows.plr_id);
+		} else if ("TableShow" in effect) {
+			const { plr_id, points } = effect.TableShow;
+			this.players.setMessage(`Tischweis: ${points}`, plr_id);
+		} else if ("Marriage" in effect) {
+			this.players.setMessage("Stöck", effect.Marriage.plr_id);
+		}
+	}
+
+	private infoMessage(msg: string) {
+		this.players.setMessage(msg, this.player_id, 2000);
+	}
+
+	private showMessage(shows: Show[], plr_id: PlayerID) {
 		let rows = document.createElement("div");
 		rows.style.display = "flex";
 		rows.style.flexDirection = "column";
@@ -434,426 +386,240 @@ export class UI {
 		for (let show of shows) rows.appendChild(show_to_ele(show));
 
 		// Display with longer delay
-		this.players.setMessage(rows, plr, 15000);
+		this.players.setMessage(rows, plr_id, 15000);
 	}
 
-	gameMessage(msg: string | undefined, plr: PlayerID) {
-		if (msg === undefined) return;
+	// ===== Render =====
 
-		this.players.setMessage(msg, plr);
+	render(view: View) {
+		this.view = view;
+
+		const is_running = view.phase !== "Waiting" && view.phase !== "GameOver";
+		this.players.setCurrent(is_running ? view.current_player : undefined);
+
+		getEle("infoWindow").textContent = view.phase === "Waiting" ? "Wait for other players..." : "";
+
+		this.carpet.update(view.trick);
+
+		this.renderHand();
+		this.renderTurnIndicator();
+		this.renderPoints();
+		this.renderRoundDetails();
+
+		this.renderAnnounceWindow();
+		this.renderBidWindow();
+		this.renderEndWindow();
+
+		if (view.phase !== "RoundEnd") setDisplay(roundWindow, false);
 	}
 
-	startAnnounce() {
-		let can_pass = this.game.can_pass(this.player_id);
+	private renderHand() {
+		const { hand, can_show } = this.view;
 
-		this.updateAnnounce();
+		if (!can_show && this.hand.selecting) this.hand.selectMode(false);
+		const selecting = this.hand.selecting;
 
-		announceWindow.classList.remove("Misere");
-		announceWindow.classList.remove("Joker");
-		this.joker_id = undefined;
+		setDisplay(showButton, can_show);
+		showButton.textContent = selecting ? "Fertig" : "Weisen";
 
-		let passButton = announceWindow.querySelector("#passButton") as HTMLElement;
+		const legal_cards = hand.filter((entry) => entry.is_legal);
+		const legal_ids = new Set(legal_cards.map((entry) => get_card_id(entry.card)));
+
+		this.hand.update(hand.map((entry) => entry.card));
+		this.hand.setLegality((card) => selecting || legal_ids.has(get_card_id(card)));
+	}
+
+	private renderTurnIndicator() {
+		const { is_on_turn, phase, can_show, shows } = this.view;
+		setDisplay(getEle("turnindicator"), is_on_turn && phase === "Play");
+
+		const visible_shows = can_show ? shows : [];
+		getEle("showqueue").replaceChildren(...visible_shows.map(show_to_ele));
+	}
+
+	private renderPoints() {
+		this.view.teams.forEach((team, id) => {
+			setText(`points_team${id}`, team.points);
+			setText(`gainpoints_team${id}`, team.gain_points);
+			setText(`target_team${id}`, team.target_opt ?? 0);
+		});
+	}
+
+	private renderRoundDetails() {
+		const { round, phase } = this.view;
+		const announced = round.playtype !== "None";
+		const has_joker = typeof round.joker_opt === "number";
+
+		// After the last round, there's no next one
+		if (phase !== "GameOver") setText("game_rounds", round.round + 1);
+
+		const pt_id = get_playtype_id(round.playtype);
+		const name = get_pt_name(round.playtype, round.misere) || "";
+		const suffix = round.multiplier !== 1 ? ` (${round.multiplier}x)` : "";
+
+		const namePT = getEle("namePT");
+		namePT.textContent = name + suffix;
+		namePT.setAttribute("text", `pt${pt_id}`);
+		setVisibility(namePT, announced);
+
+		const differs = !objEquals(round.playtype, round.active);
+		this.renderPlaytypeImage(getEle("roundPT"), round.playtype, announced);
+		this.renderPlaytypeImage(getEle("roundRT"), round.active, announced && differs);
+
+		setVisibility(getEle("roundMisere"), announced && round.misere);
+		setVisibility(getEle("roundPass"), round.passed > 0);
+
+		const details = getEle("roundDetails");
+		details.classList.toggle("Joker", has_joker);
+		details.classList.toggle("Misere", round.misere);
+	}
+
+	private renderPlaytypeImage(ele: HTMLElement, pt: Playtype, visible: boolean) {
+		setVisibility(ele, visible);
+
+		const src = get_pt_img_path(pt);
+		if (!src) return;
+
+		ele.setAttribute("src", src);
+		ele.setAttribute("imgsrc", `pt${get_playtype_id(pt)}`);
+	}
+
+	private renderAnnounceWindow() {
+		const { phase, is_on_turn, playtypes, jokers, can_pass } = this.view;
+
+		const was_open = announceWindow.style.display === "block";
+		const is_open = phase === "Announce" && is_on_turn;
+		setDisplay(announceWindow, is_open);
+
+		if (!is_open) return;
+		if (!was_open) {
+			announceWindow.classList.remove("Misere", "Joker");
+			this.joker_id = undefined;
+		}
+
+		for (const option of playtypes) {
+			const ele = announceWindow.querySelector(`#pt${get_playtype_id(option.playtype)}`);
+			ele?.classList.toggle("NormalHide", !option.is_legal);
+			ele?.classList.toggle("MisereHide", !option.is_misere_legal);
+		}
+
+		jokers.forEach((joker, id) => setVisibility(getEle(`joker${id}`), joker.is_legal));
+
+		const passButton = announceWindow.querySelector<HTMLElement>("#passButton");
 		if (passButton) setVisibility(passButton, can_pass);
-		announceWindow.style.display = "block";
-	}
-	closeAnnounceWindow() {
-		announceWindow.style.display = "none";
 	}
 
-	openSummary() {
-		document.getElementById("roundWindow")!.style.display = "block";
+	private renderBidWindow() {
+		const { phase, is_on_turn, teams } = this.view;
+
+		const was_open = bidWindow.style.display === "block";
+		const is_open = phase === "Bid" && is_on_turn;
+		setDisplay(bidWindow, is_open);
+
+		if (is_open && !was_open) {
+			const own_team = teams.find((team) => team.players.includes(this.player_id));
+			bidInput.value = String(own_team?.target_opt ?? 0);
+		}
 	}
 
-	openEndwindow() {
-		this.hand.clear();
-		this.updateCurrent(undefined);
+	private renderEndWindow() {
+		const { phase, ranking, teams } = this.view;
 
-		let teams = this.game.rank_teams();
-		let container = document.getElementById("endTeams")!;
+		const is_over = phase === "GameOver";
+		setDisplay(endWindow, is_over, "flex");
+		if (!is_over) return;
 
+		const container = getEle("endTeams");
 		container.innerHTML = "";
 
-		for (let i = 0; i < teams.length; ++i) {
-			let team_id = teams[i];
-			let points = this.game.teams[team_id].points;
+		ranking.forEach((team_id, i) => {
+			const place = i + 1;
+			const team = teams[team_id];
 
-			let place = i + 1;
-			let plr_ids = Array.from(this.game.get_players_of_team(team_id));
-
-			// Update the title
-			if (plr_ids.includes(this.player_id)) {
-				let endResult = document.getElementById("endResult");
-				if (endResult) endResult.textContent = "Du bist " + place + ". Platz!";
+			if (team.players.includes(this.player_id)) {
+				getEle("endResult").textContent = `Du bist ${place}. Platz!`;
 			}
 
-			let name = plr_ids.map((pid) => this.player_names.get(pid) || "???").join(", ");
-			let title = place + ". " + name + " (" + points + ")";
-
-			let ele = document.createElement("h" + place);
-			ele.textContent = title;
+			const names = team.players.map((id) => this.player_names.get(id) || "???");
+			const ele = document.createElement(`h${place}`);
+			ele.textContent = `${place}. ${names.join(", ")} (${team.points})`;
 			container.appendChild(ele);
-		}
-
-		document.getElementById("endWindow")!.style.display = "flex";
-	}
-
-	openBidWindow(value: number = 0) {
-		let bidWindow = document.getElementById("bidWindow")!;
-
-		let input = bidWindow.querySelector("#bidInput") as HTMLInputElement;
-		input.value = String(value);
-
-		bidWindow.style.display = "block";
-	}
-
-	// Update methods (only updates the UI)
-
-	updateSummary() {
-		roundSummary.innerHTML = "";
-
-		let last_team = this.game.players[this.game.current_player].team_id;
-		let match_team = undefined;
-		if (this.game.teams[last_team].won.len() == this.game.cards_distributed())
-			match_team = last_team;
-
-		if (this.game.ruleset.misere) {
-			last_team = (last_team + 1) % this.game.teams.length;
-			if (match_team !== undefined) match_team = last_team;
-		}
-
-		for (let team_id = 0; team_id < this.game.teams.length; ++team_id) {
-			let team = this.game.teams[team_id];
-
-			let is_last_team = team_id === last_team;
-			let has_match = team_id === match_team;
-
-			let bef = team.points;
-
-			let plr_id = Array.from(this.game.get_players_of_team(team_id));
-			let plrs = plr_id.map((id) => this.player_names.get(id)?.substring(0, 3) || "???");
-
-			let ele = document.createElement("div");
-			ele.className = "SummaryTeam";
-			ele.innerHTML = `
-				<div class="SummaryStats">
-					<div style="font-size: 2em;" class="names"></div>
-					<div><a style="float: left;">Beginn</a> <a style="float: right;">${bef}</a></div>
-					<div class="mods"></div>
-					<div>----------</div>
-					<div style="font-size: 1.5em;">
-						<a style="float: left;">Endstand</a> <a style="float: right;" class="result"></a>
-					</div>
-				</div>
-			`;
-
-			ele.querySelector(".names")!.textContent = plrs.join(" & ");
-
-			let ele_gain = (title: string, points: number | string) => {
-				let row = document.createElement("div");
-				let title_a = document.createElement("a");
-				title_a.style.float = "left";
-				title_a.textContent = title;
-
-				let plus = ["", "+"][+(typeof points === "number" && points > 0)];
-				let points_a = document.createElement("a");
-				points_a.style.float = "right";
-				points_a.textContent = plus + points;
-
-				row.appendChild(title_a);
-				row.appendChild(points_a);
-				return row;
-			};
-
-			let evaltype = this.game.setting.point_eval;
-
-			let mods = ele.querySelector(".mods")!;
-
-			let list: [string, number, boolean][] = [];
-
-			let team_announced = this.game.players[this.game.get_announcing_player()].team_id;
-			let skip_points = this.game.setting.points_only_announcer && team_announced != team_id;
-
-			if (!skip_points) {
-				let mult = this.game.get_multiplier();
-				let lastp = this.game.setting.last_points * mult;
-				let matchp = this.game.setting.match_points * mult;
-
-				let won_points = team.won_points;
-				if (is_last_team) won_points -= lastp;
-				if (has_match) won_points -= matchp;
-
-				list.push(["Stich", won_points, true]);
-				if (is_last_team) list.push(["Letzter Stich", lastp, true]);
-				if (has_match) list.push(["Match", matchp, true]);
-
-				let include_shows = true;
-				let include_marriage = true;
-				if (typeof evaltype === "object" && "Difference" in evaltype) {
-					let data = evaltype.Difference;
-
-					include_shows = data.include_shows;
-					include_marriage = data.include_marriage;
-				}
-
-				list.push(["Weis", team.show_points, include_shows]);
-				list.push(["Stöck", team.marriage_points, include_marriage]);
-
-				let total = 0;
-				let diff_total = 0;
-
-				for (let item of list) {
-					let [ident, points, in_diff] = item;
-
-					if (points === 0) continue;
-
-					mods.appendChild(ele_gain(ident, points));
-
-					if (in_diff) diff_total += points;
-					else total += points;
-				}
-
-				let after = 0;
-				if (evaltype === "Add") {
-					after = bef + total + diff_total;
-				} else if ("Difference" in evaltype) {
-					let data = evaltype.Difference;
-
-					let target = team.target;
-					if (target === undefined) target = 0;
-
-					let diff = Math.abs(diff_total - target);
-
-					after = bef + diff + total;
-
-					let extra_win = diff == 0 && (team.won.len() != 0 || !data.needs_win);
-					if (extra_win) {
-						mods.appendChild(ele_gain("Extrapunkte", data.zero_diff_points));
-						after += data.zero_diff_points;
-					}
-
-					let text = `| ${diff_total}-${team.target} | = ${diff}`;
-					mods.appendChild(ele_gain("Differenz", text));
-				}
-
-				ele.querySelector(".result")!.textContent = String(after);
-			} else {
-				ele.querySelector(".result")!.textContent = String(bef);
-			}
-
-			let cardlist = document.createElement("div");
-			cardlist.classList.add("SummaryCards");
-
-			// TODO remove these magic numbers
-			for (let color = 0; color < 4; color++) {
-				let div = document.createElement("div");
-				for (let num = 0; num < 9; num++) {
-					let card = { color: color, number: num } as Card;
-					let cardEle = get_card_ele(card);
-
-					if (!team.won.contains(card)) cardEle.style.filter = "brightness(50%)";
-					div.appendChild(cardEle);
-				}
-				cardlist.appendChild(div);
-			}
-			ele.appendChild(cardlist);
-
-			roundSummary.appendChild(ele);
-		}
-	}
-
-	updateName(player_id: PlayerID, name?: string) {
-		if (name !== undefined) this.player_names.set(player_id, name);
-
-		let pname = this.player_names.get(player_id) || "";
-		let shortname = pname.substring(0, 3) || "???";
-
-		document
-			.querySelectorAll(`*[text="player${player_id}"]`)
-			.forEach((el) => (el.textContent = pname));
-		document
-			.querySelectorAll(`*[text="short_player${player_id}"]`)
-			.forEach((el) => (el.textContent = shortname));
-	}
-
-	updateNames() {
-		for (let i = 0; i < this.game.players.length; ++i) this.updateName(i);
-	}
-
-	updateHand(hand?: Cardset) {
-		if (hand) this.newcards = hand;
-		if (this.lock_updates) return;
-
-		if (this.newcards) {
-			let cards = this.newcards.as_vec();
-			this.hand.setCards(cards);
-			this.newcards = undefined;
-		}
-	}
-
-	updatePoints() {
-		if (this.lock_updates) return;
-
-		this.game.teams.map((team, idx) => {
-			let gain = team.won_points + team.show_points + team.marriage_points;
-
-			document
-				.querySelectorAll(`*[text="points_team${idx}"]`)
-				.forEach((el) => (el.textContent = String(team.points)));
-			document
-				.querySelectorAll(`*[text="wonpoints_team${idx}"]`)
-				.forEach((el) => (el.textContent = String(team.won_points)));
-			document
-				.querySelectorAll(`*[text="showpoints_team${idx}"]`)
-				.forEach((el) => (el.textContent = String(team.show_points)));
-			document
-				.querySelectorAll(`*[text="gainpoints_team${idx}"]`)
-				.forEach((el) => (el.textContent = String(gain)));
-
-			let target = team.target;
-			if (target == I32_MIN) target = 0;
-
-			document
-				.querySelectorAll(`*[text="target_team${idx}"]`)
-				.forEach((el) => (el.textContent = String(target)));
 		});
 	}
 
-	updateOnturn(on_turn?: boolean) {
-		if (this.lock_updates) return;
+	// ===== Summary =====
 
-		let is_on_turn = this.player_id == this.game.current_player && !this.game.should_end();
-		if (on_turn !== undefined) is_on_turn = on_turn;
+	private openSummary() {
+		const { summary_opt, teams } = this.view;
+		if (!summary_opt) return;
 
-		if (is_on_turn) {
-			if (!this.game.is_announced()) {
-				this.hand.setLegality(() => true);
-				this.startAnnounce();
-				return;
-			}
-
-			if (this.game.is_biding()) {
-				this.hand.setLegality(() => true);
-
-				let team = this.game.players[this.player_id].team_id;
-				let target = this.game.teams[team].target;
-
-				if (target == I32_MIN) target = 0;
-
-				this.openBidWindow(target);
-				return;
-			}
-
-			this.hand.selectMode(false);
-
-			let cardset = Cardset.from_list(this.hand.getCards());
-			this.hand.setLegality((card: Card) => this.game.is_legal_card(cardset, card));
-
-			let can_show = this.game.get_turn() == 0 && this.game.setting.allow_shows;
-			let showButton = document.getElementById("showButton")!;
-			if (can_show) showButton.style.display = "block";
-			else showButton.style.display = "none";
-
-			let showqueue = document.getElementById("showqueue")!;
-			showqueue.innerHTML = "";
-			document.getElementById("turnindicator")!.style.display = "block";
-		} else {
-			document.getElementById("turnindicator")!.style.display = "none";
-			document.getElementById("showButton")!.style.display = "none";
-			this.hand.setIllegal();
-		}
+		const summaries = summary_opt.map((summary, team_id) => {
+			return this.createTeamSummary(summary, teams[team_id].players);
+		});
+		roundSummary.replaceChildren(...summaries);
+		setDisplay(roundWindow, true);
 	}
 
-	updateRoundDetails() {
-		if (this.lock_updates) return;
+	private createTeamSummary(summary: TeamSummary, plr_ids: PlayerID[]): HTMLElement {
+		const ele = document.createElement("div");
+		ele.className = "SummaryTeam";
+		ele.innerHTML = `
+			<div class="SummaryStats">
+				<div style="font-size: 2em;" class="names"></div>
+				<div><a style="float: left;">Beginn</a> <a style="float: right;" class="before"></a></div>
+				<div class="mods"></div>
+				<div>----------</div>
+				<div style="font-size: 1.5em;">
+					<a style="float: left;">Endstand</a> <a style="float: right;" class="result"></a>
+				</div>
+			</div>
+		`;
 
-		let ruleset = this.game.ruleset;
-		let announced = this.game.is_announced();
-		let passes = this.game.passed;
+		const names = plr_ids.map((id) => this.getShortName(id));
+		ele.querySelector(".names")!.textContent = names.join(" & ");
+		ele.querySelector(".before")!.textContent = String(summary.points_before);
+		ele.querySelector(".result")!.textContent = String(summary.points_after);
 
-		let joker = this.game.joker;
-
-		let pt_id = get_playtype_id(ruleset.playtype);
-		let rt_id = get_playtype_id(ruleset.active);
-
-		// display the main playtype
-		let title = get_pt_name(ruleset.playtype, ruleset.misere) || "";
-		let mult = 1;
-		if (announced) mult = this.game.get_multiplier();
-
-		if (joker !== undefined) {
-			let ann = this.game.setting.announce;
-
-			let mult = null;
-			if (typeof ann === "object") mult = ann.Onetime.jokers[joker].multiplier;
+		const mods = ele.querySelector(".mods")!;
+		for (const entry of summary.entries) {
+			mods.appendChild(createSummaryRow(POINT_SOURCE_NAMES[entry.source], entry.points));
 		}
 
-		if (mult !== 1) {
-			title = `${title} (${mult}x)`;
+		const diff = summary.difference_opt;
+		if (diff) {
+			if (diff.bonus !== 0) mods.appendChild(createSummaryRow("Extrapunkte", diff.bonus));
+
+			const result = Math.abs(diff.points - diff.target);
+			const text = `| ${diff.points}-${diff.target} | = ${result}`;
+			mods.appendChild(createSummaryRow("Differenz", text));
 		}
 
-		let namePT = document.getElementById("namePT")!;
-		namePT.textContent = title;
-		setVisibility(namePT, announced);
-		namePT.setAttribute("text", `pt${pt_id}`);
-
-		let roundPT = document.getElementById("roundPT")!;
-		setVisibility(roundPT, announced);
-
-		let src = get_pt_img_path(ruleset.playtype);
-		if (src) {
-			roundPT.setAttribute("src", src);
-			setVisibility(roundPT, announced);
-			roundPT.setAttribute("imgsrc", `pt${pt_id}`);
-		}
-
-		let hasRT = !objEquals(ruleset.playtype, ruleset.active);
-		let rt = document.getElementById("roundRT")!;
-		setVisibility(rt, hasRT && announced);
-
-		// Handle Ruletype (if it differs the playtype)
-		let RTsrc = get_pt_img_path(ruleset.active);
-		if (RTsrc && hasRT) {
-			rt.setAttribute("src", RTsrc);
-			rt.setAttribute("imgsrc", `pt${rt_id}`);
-		}
-
-		// Handle Misere/Pass
-		let roundMisere = document.getElementById("roundMisere")!;
-		setVisibility(roundMisere, ruleset.misere && announced);
-
-		let roundDetails = document.getElementById("roundDetails")!;
-		roundDetails.classList.toggle("Joker", typeof joker === "number");
-		roundDetails.classList.toggle("Misere", ruleset.misere);
-
-		let roundPass = document.getElementById("roundPass")!;
-		setVisibility(roundPass, passes > 0);
+		ele.appendChild(createSummaryCards(summary.won_cards));
+		return ele;
 	}
 
-	updateRound() {
-		if (this.lock_updates) return;
+	// ===== Names =====
 
-		document
-			.querySelectorAll('*[text="game_rounds"]')
-			.forEach((el) => (el.textContent = String(this.game.round + 1)));
+	private getShortName(player_id: PlayerID): string {
+		const name = this.player_names.get(player_id) || "";
+		return name.substring(0, 3) || "???";
 	}
 
-	updateCurrent(player_id?: PlayerID) {
-		if (this.lock_updates) return;
-		this.players.setCurrent(player_id);
+	updateName(player_id: PlayerID, name: string) {
+		this.player_names.set(player_id, name);
+
+		setText(`player${player_id}`, name);
+		setText(`short_player${player_id}`, this.getShortName(player_id));
 	}
 
-	showInfo(info?: string) {
-		let infoWindow = document.getElementById("infoWindow")!;
-		infoWindow.textContent = info || "";
+	private updateNames() {
+		for (const [player_id, name] of this.player_names) this.updateName(player_id, name);
 	}
+
+	// ---
 
 	is_window_open(): boolean {
-		let open = false;
-		document.querySelectorAll(".Window").forEach((ele) => {
-			if (getComputedStyle(ele).display !== "none") {
-				open = true;
-			}
-		});
-		return open;
+		const windows = Array.from(document.querySelectorAll(".Window"));
+		return windows.some((ele) => getComputedStyle(ele).display !== "none");
 	}
 }

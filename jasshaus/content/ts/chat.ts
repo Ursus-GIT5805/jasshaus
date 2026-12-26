@@ -53,10 +53,6 @@ export class CommHandler extends PeerHandler<CommClientData> {
 		});
 	}
 
-	displayClientNames() {
-		for (let [key, _] of this.clients) this.displayClientName(key);
-	}
-
 	initChat(onMessageCallback: (msg: string) => void) {
 		let chat = document.createElement("div");
 		chat.id = "chatWindow";
