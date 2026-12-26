@@ -1,285 +1,205 @@
-pub mod consecutive;
-pub mod samenum;
+//! Every type of trick is described in its own file by implementing `TrickRule`.
+//!
+//! To add a new type of trick:
+//! 1. Create a file with a unit struct implementing `TrickRule`
+//! 2. Add it to `register_tricks!` below
 
-pub mod fullhouse;
+// Helpers for building tricks
+mod consecutive;
+mod samenum;
+mod shape;
 
-pub mod quadbomb;
-pub mod streetbomb;
+use std::cmp::Ordering;
 
-use std::mem::discriminant;
+use serde::{Deserialize, Serialize};
+use tsify_next::Tsify;
 use wasm_bindgen::prelude::*;
 
 use crate::card::*;
+use crate::{Game, PlayerID};
 
-use consecutive::*;
-use fullhouse::*;
-use quadbomb::QuadBomb;
-use samenum::*;
-use streetbomb::StreetBomb;
-
-pub type Power = u8;
+type Power = u8;
 
 // ---
 
-pub trait Tricktype: Sized {
-	fn get_power(&self) -> Power;
-	fn as_cardset(&self) -> Cardset;
+/// The rules of a type of trick.
+/// Everything with a body is a default and can be overridden.
+pub trait TrickRule {
+	/// Returns one trick per shape that can be built from the given cards
+	/// (i.e. not every combination of colors)
+	fn candidates(&self, cards: &Cardset) -> Vec<Trick>;
 
-	fn parse(cardset: Cardset) -> Vec<Self>;
-	fn can_fulfill(cardset: &Cardset, power: Power, number: u8) -> bool;
-}
+	/// A trick of a higher tier always beats a trick of a lower one.
+	/// Everything above 0 is a bomb.
+	fn tier(&self) -> u8 {
+		0
+	}
 
-pub trait DynamicTricktype: Sized {
-	fn get_power(&self) -> Power;
-	fn get_length(&self) -> usize;
-	fn as_cardset(&self) -> Cardset;
+	fn can_beat(&self, own: &Trick, table: &Trick) -> bool {
+		default_can_beat(own, table)
+	}
 
-	fn parse(cardset: Cardset) -> Vec<Self>;
-	fn can_fulfill(cardset: &Cardset, len: usize, power: Power, number: u8) -> bool;
-}
+	/// The power of the trick once it lies on the table
+	fn played_power(&self, own: &Trick, _table_opt: Option<&Trick>) -> Power {
+		own.power
+	}
 
-// ---
+	/// The cards in the order they should be displayed
+	fn display_order(&self, own: &Trick) -> Vec<Card> {
+		own.cards.as_vec()
+	}
 
-#[derive(Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, tsify_next::Tsify)]
-#[tsify(into_wasm_abi, from_wasm_abi)]
-#[non_exhaustive]
-pub enum Trick {
-	Single(Single),
-	Double(Double),
-	Triple(Triple),
+	/// Whether the round can't end while this trick lies on the table
+	fn must_be_won(&self) -> bool {
+		false
+	}
 
-	Street(Street),
-	Stairs(Stairs),
+	/// Called when the trick is played, after the cards left the player's hand
+	fn on_play(&self, game: &mut Game, trick: Trick, _plr_id: PlayerID) {
+		game.best_trick = Some(trick);
+		game.proceed_to_next_player();
+	}
 
-	Fullhouse(Fullhouse),
-
-	QuadBomb(QuadBomb),
-	StreetBomb(StreetBomb),
-
-	Dog,
-	Dragon,
-	Phoenix(u8),
-}
-
-fn parse_col_num_pair(data: (u8, u8)) -> Card {
-	let (col, num) = data;
-
-	if num == 0 || col != SPECIAL_COLOR {
-		Card::new(col, num)
-	} else {
-		PHOENIX
+	/// Called when nobody has beaten the trick
+	fn on_win(&self, game: &mut Game) {
+		game.collect_trick();
 	}
 }
 
-fn parse_and_collect<T: Tricktype, F: FnMut(T) -> Trick>(
-	item: &Cardset,
-	collector: &mut Vec<Trick>,
-	mapper: F,
-) {
-	collector.extend(T::parse(item.clone()).into_iter().map(mapper));
-}
+/// Compares the tier first, then the power of tricks with the same kind and length
+fn default_can_beat(own: &Trick, table: &Trick) -> bool {
+	match own.rule().tier().cmp(&table.rule().tier()) {
+		Ordering::Greater => true,
+		Ordering::Less => false,
+		Ordering::Equal => {
+			let same_kind = own.kind == table.kind;
+			let same_length = own.cards.len() == table.cards.len();
+			let stronger = table.power < own.power;
 
-fn parse_dyn_and_collect<T: DynamicTricktype, F: FnMut(T) -> Trick>(
-	item: &Cardset,
-	collector: &mut Vec<Trick>,
-	mapper: F,
-) {
-	collector.extend(T::parse(item.clone()).into_iter().map(mapper));
-}
-
-#[wasm_bindgen]
-pub fn parse_all_tricks(item: Cardset) -> Vec<Trick> {
-	let mut v = vec![];
-
-	if item.len() == 1 {
-		if item.contains(DRAGON) {
-			v.push(Trick::Dragon);
-		} else if item.contains(DOG) {
-			v.push(Trick::Dog);
-		} else if item.contains(PHOENIX) {
-			v.push(Trick::Phoenix(0));
+			same_kind && same_length && stronger
 		}
 	}
+}
 
-	parse_and_collect::<Single, _>(&item, &mut v, Trick::Single);
-	parse_and_collect::<Double, _>(&item, &mut v, Trick::Double);
-	parse_and_collect::<Triple, _>(&item, &mut v, Trick::Triple);
-	parse_and_collect::<Fullhouse, _>(&item, &mut v, Trick::Fullhouse);
+// ---
 
-	parse_dyn_and_collect::<Street, _>(&item, &mut v, Trick::Street);
-	parse_dyn_and_collect::<Stairs, _>(&item, &mut v, Trick::Stairs);
+macro_rules! register_tricks {
+	($($module:ident :: $kind:ident),* $(,)?) => {
+		$(mod $module;)*
 
-	parse_and_collect::<QuadBomb, _>(&item, &mut v, Trick::QuadBomb);
-	parse_dyn_and_collect::<StreetBomb, _>(&item, &mut v, Trick::StreetBomb);
+		#[derive(Tsify)]
+		#[tsify(into_wasm_abi, from_wasm_abi)]
+		#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+		pub enum TrickKind {
+			$($kind),*
+		}
 
-	v
+		impl TrickKind {
+			pub const ALL: &'static [TrickKind] = &[$(TrickKind::$kind),*];
+
+			pub(crate) fn rule(&self) -> &'static dyn TrickRule {
+				match self {
+					$(TrickKind::$kind => &$module::$kind),*
+				}
+			}
+		}
+	};
+}
+
+// Also defines TrickKind
+register_tricks! {
+	single::Single,
+	double::Double,
+	triple::Triple,
+	fullhouse::Fullhouse,
+	street::Street,
+	stairs::Stairs,
+	quadbomb::QuadBomb,
+	streetbomb::StreetBomb,
+	dog::Dog,
+	dragon::Dragon,
+	phoenix::Phoenix,
+}
+
+// ---
+
+#[derive(Tsify)]
+#[tsify(into_wasm_abi, from_wasm_abi)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Trick {
+	pub kind: TrickKind,
+	pub power: u8,
+	pub cards: Cardset,
+}
+
+impl Trick {
+	pub(crate) fn rule(&self) -> &'static dyn TrickRule {
+		self.kind.rule()
+	}
+
+	/// Returns whether this trick can beat the given trick
+	pub fn can_beat(&self, table: &Trick) -> bool {
+		self.rule().can_beat(self, table)
+	}
+
+	/// Returns whether this trick is a bomb
+	pub fn is_bomb(&self) -> bool {
+		self.rule().tier() > 0
+	}
+}
+
+// ---
+
+/// Returns the tricks which can be built from the given cards (one per shape)
+pub fn possible_tricks(cards: &Cardset) -> Vec<Trick> {
+	TrickKind::ALL
+		.iter()
+		.flat_map(|kind| kind.rule().candidates(cards))
+		.collect()
+}
+
+/// Returns all tricks which use exactly the given cards
+#[wasm_bindgen]
+pub fn parse_all_tricks(item: Cardset) -> Vec<Trick> {
+	possible_tricks(&item)
+		.into_iter()
+		.filter(|trick| trick.cards.len() == item.len())
+		.collect()
 }
 
 #[wasm_bindgen]
 pub fn parse_trick(item: Vec<Card>) -> Option<Trick> {
 	let cardset = Cardset::from(item);
+	Trick::try_from(cardset).ok()
+}
 
-	match Trick::try_from(cardset) {
-		Ok(t) => Some(t),
-		Err(_) => None,
-	}
+/// Returns the cards of the trick in the order they should be displayed
+#[wasm_bindgen]
+pub fn get_display_cards(trick: Trick) -> Vec<Card> {
+	trick.rule().display_order(&trick)
 }
 
 /// Returns whether the given cardset can fulfill the wish, considering it must beat the given trick
-pub fn can_fulfill(cardset: &Cardset, trick: Trick, number: u8) -> bool {
-	if cardset.count_number(number) == 0 {
-		return false;
-	}
-
-	let res = match &trick {
-		Trick::Phoenix(pow) => Single::can_fulfill(&cardset, *pow + 1, number),
-		Trick::Single(data) => Single::can_fulfill(&cardset, data.get_power() + 1, number),
-
-		Trick::Double(data) => Double::can_fulfill(&cardset, data.get_power() + 1, number),
-		Trick::Triple(data) => Triple::can_fulfill(&cardset, data.get_power() + 1, number),
-		Trick::Fullhouse(data) => Fullhouse::can_fulfill(&cardset, data.get_power() + 1, number),
-
-		Trick::Street(data) => {
-			Street::can_fulfill(&cardset, data.get_length(), data.get_power() + 1, number)
-		}
-		Trick::Stairs(data) => {
-			Stairs::can_fulfill(&cardset, data.get_length(), data.get_power() + 1, number)
-		}
-		_ => false,
-	};
-	if res {
-		return true;
-	}
-
-	// Check if you can bomb
-	let can_bomb = match &trick {
-		Trick::QuadBomb(data) => {
-			QuadBomb::can_fulfill(&cardset, data.get_power() + 1, number)
-				|| StreetBomb::can_fulfill(&cardset, 5, 0, number)
-		}
-		Trick::StreetBomb(data) => {
-			StreetBomb::can_fulfill(&cardset, data.get_length(), data.get_power() + 1, number)
-		}
-		Trick::Dog => false,
-		_ => {
-			QuadBomb::can_fulfill(&cardset, 0, number)
-				|| StreetBomb::can_fulfill(&cardset, 5, 0, number)
-		}
-	};
-
-	can_bomb
+pub fn can_fulfill(cardset: &Cardset, table: &Trick, number: u8) -> bool {
+	possible_tricks(cardset)
+		.iter()
+		.filter(|trick| trick.cards.count_number(number) > 0)
+		.any(|trick| trick.can_beat(table))
 }
 
 /// Returns true if the given list of cards contains a bomb
 #[wasm_bindgen]
 pub fn contains_bomb(cards: Vec<Card>) -> bool {
 	let cardset = Cardset::from(cards);
-	QuadBomb::createable_from(&cardset) || StreetBomb::createable_from(&cardset)
+	possible_tricks(&cardset).iter().any(Trick::is_bomb)
 }
 
-impl Trick {
-	pub fn get_power(&self) -> Power {
-		match self {
-			Trick::Single(data) => data.get_power(),
-			Trick::Double(data) => data.get_power(),
-			Trick::Triple(data) => data.get_power(),
-			Trick::Fullhouse(data) => data.get_power(),
-			Trick::Street(data) => data.get_power(),
-			Trick::Stairs(data) => data.get_power(),
-			Trick::Phoenix(pow) => *pow,
-			_ => 0,
-		}
-	}
-
-	pub fn get_length(&self) -> usize {
-		match self {
-			Trick::Street(data) => data.get_length(),
-			Trick::Stairs(data) => data.get_length(),
-			Trick::StreetBomb(data) => data.get_length(),
-			_ => 0,
-		}
-	}
-
-	/// Returns whether this trick can beat the given trick
-	// TODO there is a bug when a quadbomb was played that you can't beat with another quadbomb (further investigations are needed)
-	pub fn can_beat(&self, rhs: &Trick) -> bool {
-		// If one of them is a bomb, it's already determined
-		if self.is_bomb() != rhs.is_bomb() {
-			return self.is_bomb();
-		}
-
-		// If they are of the same type, then just compare the power and length.
-		if discriminant(self) == discriminant(rhs) {
-			let legal_length = match self {
-				Trick::StreetBomb(data) => {
-					match data.get_length().cmp(&rhs.get_length()) {
-						std::cmp::Ordering::Less => return false, // is shorter: never beats
-						std::cmp::Ordering::Greater => return true, // is longer: always beats
-						_ => true,                                // is same: check for power
-					}
-				}
-				_ => self.get_length() == rhs.get_length(),
-			};
-
-			return legal_length && rhs.get_power() < self.get_power();
-		}
-
-		match self {
-			// Dragon might beat singles/phoenix
-			Trick::Dragon => match &rhs {
-				Trick::Single(_) | Trick::Phoenix(_) => true,
-				_ => false,
-			},
-			// Singles might beat phoenix!
-			Trick::Single(data) => match &rhs {
-				Trick::Phoenix(pow) => *pow < data.get_power(),
-				_ => false,
-			},
-			// Phoenix might beat single
-			Trick::Phoenix(_) => match &rhs {
-				Trick::Single(_) => true,
-				_ => false,
-			},
-			// Street bombs are stronger than Quadbombs
-			Trick::StreetBomb(_) => match &rhs {
-				Trick::QuadBomb(_) => true,
-				_ => false,
-			},
-			_ => false,
-		}
-	}
-
-	/// Returns whether this trick is a bomb
-	pub fn is_bomb(&self) -> bool {
-		match self {
-			Trick::QuadBomb(_) | Trick::StreetBomb(_) => true,
-			_ => false,
-		}
-	}
-
-	pub fn get_cards(&self) -> Cardset {
-		match &self {
-			Trick::Single(data) => data.as_cardset(),
-			Trick::Double(data) => data.as_cardset(),
-			Trick::Triple(data) => data.as_cardset(),
-			Trick::Fullhouse(data) => data.as_cardset(),
-
-			Trick::Stairs(data) => data.as_cardset(),
-			Trick::Street(data) => data.as_cardset(),
-
-			Trick::QuadBomb(data) => data.as_cardset(),
-			Trick::StreetBomb(data) => data.as_cardset(),
-
-			Trick::Dragon => Cardset::from(DRAGON),
-			Trick::Phoenix(_) => Cardset::from(PHOENIX),
-			Trick::Dog => Cardset::from(DOG),
-		}
-	}
-}
+// ---
 
 impl TryFrom<Cardset> for Trick {
 	type Error = ();
 
+	/// Fails if the cards form no trick or if they are ambiguous
 	fn try_from(value: Cardset) -> Result<Self, Self::Error> {
 		let v = parse_all_tricks(value);
 
@@ -293,7 +213,7 @@ impl TryFrom<Cardset> for Trick {
 
 impl Into<Cardset> for Trick {
 	fn into(self) -> Cardset {
-		self.get_cards()
+		self.cards
 	}
 }
 

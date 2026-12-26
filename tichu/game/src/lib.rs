@@ -1,4 +1,7 @@
 pub mod card;
+pub mod client;
+pub mod event;
+pub mod preset;
 pub mod setting;
 
 pub mod trick;
@@ -20,8 +23,7 @@ use wasm_bindgen::prelude::*;
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Event {
 	// Client <-> Server
-	Play(Trick, usize),
-	WishPlay(Trick, u8, usize),
+	Play(Trick, Option<u8>, usize),
 	Pass(usize),
 	Announce(TichuState, usize),
 	ExchangeCards(Vec<Card>),
@@ -34,9 +36,11 @@ pub enum Event {
 	StartDistribution(Cardset),
 	StartExchange,
 	DidExchange(usize),
+	ReceiveCards(Vec<Card>),
 	NewGame,
 
-	State(Game, Cardset),
+	// The game, the player's hand, and the cards the player exchanges
+	State(Game, Cardset, Vec<Card>),
 	Setting(Setting),
 }
 
@@ -73,6 +77,7 @@ pub struct Player {
 	pub finished: bool,
 	pub won_cards: Cardset,
 	pub tichu: TichuState,
+	pub has_exchanged: bool,
 
 	// Private Information
 	pub cards: Cardset,
@@ -92,6 +97,7 @@ impl Player {
 
 			won_cards: Cardset::default(),
 			tichu: TichuState::None,
+			has_exchanged: false,
 		}
 	}
 
@@ -102,6 +108,7 @@ impl Player {
 		self.exchange.clear();
 
 		self.tichu = TichuState::None;
+		self.has_exchanged = false;
 		self.finished = false;
 	}
 
@@ -141,7 +148,7 @@ pub struct Game {
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[derive(Clone, PartialEq, Error, Debug, Serialize, Deserialize)]
-pub enum LegalityError {
+pub enum GameError {
 	#[error("Can't do during this state")]
 	WrongTime,
 	#[error("The wish is not legal")]
@@ -150,11 +157,13 @@ pub enum LegalityError {
 	UnfulfilledWish,
 	#[error("The trick can't beat the current one")]
 	TrickTooWeak,
+	#[error("The cards don't form the given trick")]
+	IllegalTrick,
 	#[error("Player does not own the needed cards")]
 	MissingCards,
 }
 
-#[wasm_bindgen]
+// #[wasm_bindgen]
 impl Game {
 	pub fn new(setting: Setting) -> Self {
 		let players = (0..setting.num_players)
@@ -178,14 +187,17 @@ impl Game {
 		}
 	}
 
-	/// Start a new round.
-	/// This does evaluate the results from the current round (see `end_round`).
+	/// Start a new round, where everyone has the cards to decide Grand Tichu.
+	/// This does not evaluate the results from the current round (see `end_round`).
 	pub fn start_new_round(&mut self) {
 		for plr in self.players.iter_mut() {
 			plr.clear_round_data();
+			plr.num_cards = self.setting.num_cards_gt;
 		}
 
 		self.best_trick = None;
+		self.wished_number = None;
+		self.played_cards.clear();
 		self.phase = Phase::Distributing;
 		self.first_finished = None;
 	}
@@ -206,7 +218,7 @@ impl Game {
 
 	/// Returns true when it's time to evaluate the exchange
 	pub fn should_end_exchange(&self) -> bool {
-		self.phase == Phase::Exchange && !self.players.iter().any(|p| p.exchange.is_empty())
+		self.phase == Phase::Exchange && self.players.iter().all(|p| p.has_exchanged)
 	}
 
 	/// Ends the round and handles the points
@@ -229,27 +241,18 @@ impl Game {
 			self.players[first_plr].won_cards.merge(&gain);
 		}
 
-		// Give hand cards of unfinished players to the next team
-		let representant = {
-			let mut v = vec![0, self.teams.len()];
-			for (id, plr) in self.players.iter().enumerate() {
-				v[plr.team_id] = id;
-			}
-			v
-		};
+		// Give hand cards of unfinished players (who are all in the same team) to the next team.
+		// The client doesn't know these hands, but they're exactly the cards nobody has won.
+		if let Some(plr_id) = self.players.iter().position(|plr| !plr.finished()) {
+			let next_team = (self.players[plr_id].team_id + 1) % self.teams.len();
+			let receiver = self.get_players_of_team(next_team)[0];
 
-		for plr_id in 0..self.players.len() {
-			if self.players[plr_id].finished() {
-				continue;
+			let mut hands = Cardset::full();
+			for plr in self.players.iter() {
+				hands.erase_set(&plr.won_cards);
 			}
 
-			let team_id = self.players[plr_id].team_id;
-			let next_team = (team_id + 1) % self.teams.len();
-			let id = representant[next_team];
-
-			let cards = self.players[plr_id].cards.clone();
-			self.players[id].won_cards.merge(&cards);
-			self.players[plr_id].cards.clear();
+			self.players[receiver].won_cards.merge(&hands);
 		}
 
 		// Add points to the team
@@ -272,26 +275,12 @@ impl Game {
 	/// Takes the current cards and gives them to the `last_player`
 	/// (i.e. give the cards to the player with the best trick)
 	fn take_cards(&mut self) {
-		if let Some(trick) = &self.best_trick {
-			match trick {
-				Trick::Dragon => {
-					self.phase = Phase::GiveAway;
-					return;
-				}
-				_ => {}
-			}
-		}
+		let rule = match &self.best_trick {
+			Some(trick) => trick.rule(),
+			None => return,
+		};
 
-		self.current_player = self.last_player;
-		let plr = &mut self.players[self.last_player];
-		plr.won_cards.merge(&self.played_cards);
-
-		self.played_cards.clear();
-		self.best_trick = None;
-
-		if plr.finished() {
-			self.proceed_to_next_player();
-		}
+		rule.on_win(self);
 	}
 
 	/// Proceed to the next player that will act next
@@ -344,40 +333,17 @@ impl Game {
 	/// Play the trick
 	/// This will not check if the trick is legal to play!
 	pub fn play_trick(&mut self, trick: Trick, plr_id: usize) {
-		let cards: Cardset = trick.get_cards();
+		let cards = trick.cards.clone();
+		let rule = trick.rule();
+		let power = rule.played_power(&trick, self.best_trick.as_ref());
 
 		self.played_cards.merge(&cards);
 		self.last_player = plr_id;
+		self.current_player = plr_id;
 
 		let plr = &mut self.players[plr_id];
 		plr.num_cards -= cards.len();
 		plr.cards.erase_set(&cards);
-
-		self.current_player = plr_id;
-
-		match &trick {
-			Trick::Dog => {
-				let next = self.next_player_of_team(self.current_player);
-				self.current_player = next;
-				self.last_player = next;
-
-				if self.players[next].finished() {
-					self.proceed_to_next_player();
-				}
-				return;
-			}
-			Trick::Phoenix(_) => {
-				let pow = match &self.best_trick {
-					Some(tr) => tr.get_power(),
-					None => 0,
-				};
-
-				self.best_trick = Some(Trick::Phoenix(pow));
-			}
-			_ => {
-				self.best_trick = Some(trick);
-			}
-		}
 
 		// See if wish is fulfilled
 		if let Some(wish) = self.wished_number {
@@ -387,11 +353,12 @@ impl Game {
 		}
 
 		// Check if player finished
-		if plr.num_cards == 0 {
+		if self.players[plr_id].num_cards == 0 {
 			self.handle_finish(plr_id);
 		}
 
-		self.proceed_to_next_player();
+		let played_trick = Trick { power, ..trick };
+		rule.on_play(self, played_trick, plr_id);
 	}
 
 	/// Wish for a number
@@ -424,7 +391,7 @@ impl Game {
 		if let Some(num) = self.wished_number {
 			let hand = &self.players[plr_id].cards;
 
-			if can_fulfill(hand, trick.clone(), num) {
+			if can_fulfill(hand, trick, num) {
 				return false;
 			}
 		}
@@ -479,6 +446,26 @@ impl Game {
 		}
 	}
 
+	/// Replace the exchanged cards of the player with the received ones
+	pub fn receive_cards(&mut self, cards: Vec<Card>, plr_id: usize) {
+		let plr = &mut self.players[plr_id];
+
+		for card in std::mem::take(&mut plr.exchange) {
+			plr.cards.erase(card);
+		}
+		plr.cards.merge(&Cardset::from(cards));
+	}
+
+	/// The player decided on Grand Tichu and gets the remaining cards
+	pub fn decide_grand_tichu(&mut self, announce: bool, plr_id: usize) {
+		self.players[plr_id].finished = true;
+		self.players[plr_id].num_cards = self.cards_per_player();
+
+		if announce {
+			self.announce(TichuState::GrandTichu, plr_id);
+		}
+	}
+
 	/// Announce a Tichu (GT or normal)
 	/// This will not check if it's a legal move!
 	pub fn announce(&mut self, tichu: TichuState, plr_id: usize) {
@@ -516,9 +503,8 @@ impl Game {
 	/// Sets the exchanging cards of a player
 	/// This will not check if it's a legal move!
 	pub fn exchange(&mut self, cards: Vec<Card>, plr_id: usize) {
-		if cards.len() == self.players.len() - 1 {
-			self.players[plr_id].exchange = cards;
-		}
+		self.players[plr_id].exchange = cards;
+		self.players[plr_id].has_exchanged = true;
 	}
 
 	/// Checks whether the given Trick (and wish) is legally playable by the plr
@@ -527,32 +513,32 @@ impl Game {
 		trick: &Trick,
 		wish: Option<u8>,
 		plr_id: usize,
-	) -> Result<(), LegalityError> {
-		let cards: Cardset = trick.get_cards();
+	) -> Result<(), GameError> {
+		let cards = &trick.cards;
 		let hand = &self.players[plr_id].cards;
 
 		if self.phase != Phase::Playing || self.players[plr_id].finished() {
-			return Err(LegalityError::WrongTime);
+			return Err(GameError::WrongTime);
+		}
+		// Don't trust the client that the cards actually form this trick
+		if !parse_all_tricks(cards.clone()).contains(trick) {
+			return Err(GameError::IllegalTrick);
 		}
 		if !self.players[plr_id].cards.contains_set(cards.clone()) {
 			println!("Player doesn't not have the cards!");
-			return Err(LegalityError::MissingCards);
+			return Err(GameError::MissingCards);
 		}
 		if let Some(num) = wish {
-			let in_range = (1..NUM_NUMBERS as u8).contains(&num);
+			let in_range = (1..NUMBER_END as u8).contains(&num);
 
-			if !self.players[plr_id].cards.contains(ONE) || !in_range {
-				return Err(LegalityError::IllegalWish);
+			if !cards.contains(ONE) || !in_range {
+				return Err(GameError::IllegalWish);
 			}
 		}
-		if plr_id != self.current_player && !trick.is_bomb() {
-			if !trick.is_bomb() {
-				return Err(LegalityError::WrongTime);
-			}
-
-			// Player can't play bomb if no trick was already played
-			if self.best_trick.is_none() {
-				return Err(LegalityError::WrongTime);
+		if plr_id != self.current_player {
+			// Only bombs can be played out of turn, if a trick was already played
+			if !trick.is_bomb() || self.best_trick.is_none() {
+				return Err(GameError::WrongTime);
 			}
 		}
 
@@ -569,7 +555,7 @@ impl Game {
 				if res {
 					return Ok(());
 				} else {
-					return Err(LegalityError::UnfulfilledWish);
+					return Err(GameError::UnfulfilledWish);
 				}
 			}
 		};
@@ -579,8 +565,8 @@ impl Game {
 			if cards.count_number(wish) == 0 {
 				let hand = &self.players[plr_id].cards;
 
-				if can_fulfill(hand, best.clone(), wish) {
-					return Err(LegalityError::UnfulfilledWish);
+				if can_fulfill(hand, best, wish) {
+					return Err(GameError::UnfulfilledWish);
 				}
 			}
 		}
@@ -588,15 +574,25 @@ impl Game {
 		if trick.can_beat(best) {
 			Ok(())
 		} else {
-			Err(LegalityError::TrickTooWeak)
+			Err(GameError::TrickTooWeak)
 		}
 	}
 
 	/// Checks whether the given player can legally exchange the given cards
-	pub fn can_exchange(&self, vec: Vec<Card>, plr_id: usize) -> bool {
-		let is_time = self.phase == Phase::Exchange && self.players[plr_id].exchange.is_empty();
-		let has_cards = self.players[plr_id].cards.contains_set(vec);
-		is_time && has_cards
+	pub fn can_exchange(&self, cards: &[Card], plr_id: usize) -> bool {
+		let plr = &self.players[plr_id];
+		let is_time = self.phase == Phase::Exchange && !plr.has_exchanged;
+
+		if !is_time || cards.iter().any(|card| !card.is_legal()) {
+			return false;
+		}
+
+		// Each other player gets a different card
+		let num_others = self.players.len() - 1;
+		let set = Cardset::from(cards.iter().copied());
+		let is_complete = cards.len() == num_others && set.len() == num_others;
+
+		is_complete && plr.cards.contains_set(set)
 	}
 
 	/// Checks whether the given player can announce Tichu
@@ -610,11 +606,16 @@ impl Game {
 	/// Checks whether the given player can announce grand tichu
 	pub fn can_announce_gt(&self, plr_id: usize) -> bool {
 		self.phase == Phase::Distributing
+			&& !self.players[plr_id].finished()
 			&& self.players[plr_id].num_cards == self.setting.num_cards_gt
 	}
 
 	/// Checks whether the given 'plr_id' can give the cards away to 'target'.
 	pub fn can_give_away(&self, target: usize, plr_id: usize) -> bool {
+		if self.players.len() <= target {
+			return false;
+		}
+
 		let tid1 = self.players[plr_id].team_id;
 		let tid2 = self.players[target].team_id;
 
@@ -659,7 +660,12 @@ impl Game {
 
 	/// Returns true if the round should end
 	pub fn should_round_end(&self) -> bool {
-		self.phase == Phase::Playing && self.num_unfinished_teams() <= 1
+		let must_be_won = match &self.best_trick {
+			Some(trick) => trick.rule().must_be_won(),
+			None => false,
+		};
+
+		self.phase == Phase::Playing && !must_be_won && self.num_unfinished_teams() <= 1
 	}
 
 	/// Returns true if the game should end
@@ -680,6 +686,12 @@ impl Game {
 		}
 	}
 
+	/// Returns true if the last round has ended.
+	/// The points alone aren't enough, since a Tichu already counts during the round.
+	pub fn is_over(&self) -> bool {
+		self.should_round_end() && self.should_game_end()
+	}
+
 	/// Return an ordered list of team IDs starting with the best team
 	pub fn rank_teams(&self) -> Vec<usize> {
 		let mut v: Vec<_> = (0..self.teams.len()).collect();
@@ -690,7 +702,7 @@ impl Game {
 
 	/// Returns how many cards a player receives
 	pub fn cards_per_player(&self) -> usize {
-		14 // TODO actually calculate depending on deck size
+		CARDS_PER_PLAYER
 	}
 
 	/// Clone the gamestate with only public information
@@ -710,18 +722,32 @@ impl Game {
 	pub fn get_best_trick(&self) -> Option<Trick> {
 		self.best_trick.clone()
 	}
+}
 
-	/// Set the public visible number of cards onto target player
-	pub fn set_num_cards(&mut self, num: usize, plr: PlayerID) {
-		self.players[plr].num_cards = num;
+// Methods used by the hooks in `TrickRule`
+impl Game {
+	/// Gives the played cards to the `last_player`, who leads next
+	fn collect_trick(&mut self) {
+		self.current_player = self.last_player;
+		let plr = &mut self.players[self.last_player];
+		plr.won_cards.merge(&self.played_cards);
+
+		self.played_cards.clear();
+		self.best_trick = None;
+
+		if self.players[self.last_player].finished() {
+			self.proceed_to_next_player();
+		}
 	}
 
-	/// Parses the game state from the given Javascript Object (WASM only)
-	#[cfg(target_family = "wasm")]
-	pub fn from_object(obj: JsValue) -> Option<Self> {
-		match serde_wasm_bindgen::from_value(obj) {
-			Ok(r) => Some(r),
-			Err(_) => None,
+	/// Lets the next player of the same team lead
+	fn pass_lead_to_partner(&mut self, plr_id: PlayerID) {
+		let next = self.next_player_of_team(plr_id);
+		self.current_player = next;
+		self.last_player = next;
+
+		if self.players[next].finished() {
+			self.proceed_to_next_player();
 		}
 	}
 }

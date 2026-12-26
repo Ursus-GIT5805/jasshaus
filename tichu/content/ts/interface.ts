@@ -1,488 +1,392 @@
-import { DATA, Hand } from "./hand.js";
-import { get_card_ele, number_name, trick_to_ele } from "./tichu.js";
+import { Hand } from "./hand.js";
+import { get_card_ele, get_card_of_ele, number_name, trick_to_ele } from "./tichu.js";
 import {
-	Game,
 	Card,
-	parse_trick,
+	Effect,
+	Event as GameEvent,
+	get_card_id,
+	Setting,
+	TichuState,
 	Trick,
-	Cardset,
-	parse_all_tricks,
-	contains_bomb,
+	View,
 } from "../pkg/tichu_game.js";
-import { ClientData, ClientID, PlayerID } from "./wshandler.js";
+import { createEle, setTextOf, setVisible } from "./dom.js";
+import { getEle } from "./utility.js";
+import { ClientID, PlayerID } from "./wshandler.js";
 import { CirclePlayer } from "./players.js";
 
-declare global {
-	interface JQuery {
-		display(v: boolean): JQuery;
-	}
-}
+const exchangeHolder = getEle("exchangeHolder");
+const exchangeButton = getEle("exchange");
+const trickWindow = getEle("trickWindow");
+const wishWindow = getEle("wishWindow");
 
-$.fn.display = function (v: boolean) {
-	return this.css("display", ["none", "block"][+v]);
+const TICHU_NAMES: Record<TichuState, string> = {
+	None: "",
+	Tichu: "Tichu",
+	GrandTichu: "Grand Tichu",
 };
 
-export class UI {
-	game: Game;
-	hand: Hand<Card>;
+export interface UICallbacks {
+	/// Try to do an action. Returns false if it's illegal.
+	act: (action: GameEvent) => boolean;
+	/// Get all tricks that can be played with exactly these cards
+	getLegalTricks: (cards: Card[]) => Trick[];
+	/// Called when a player says something about the game
+	onmessage: (msg: string, plr_id: PlayerID) => void;
+}
 
+function is_one(card: Card): boolean {
+	return card.color === 4 && card.number === 0;
+}
+
+/// Displays the view of the GameClient. It doesn't know any rules.
+export class UI {
+	player_id: PlayerID = 0;
+	callbacks: UICallbacks;
+
+	/// Set by setup() and render(), nothing is displayed before that
+	view!: View;
+
+	hand: Hand<Card>;
+	players = new CirclePlayer();
+	player_names = new Map<PlayerID, string>();
+
+	/// The trick to play after choosing a wish
 	wish_trick: undefined | Trick = undefined;
 
-	player_names = new Map<PlayerID, string>();
-	player_id: PlayerID = 0;
-	players = new CirclePlayer();
+	constructor(callbacks: UICallbacks) {
+		this.callbacks = callbacks;
 
-	constructor(game: Game) {
-		this.game = game;
-		this.hand = new Hand<Card>($("#cards"), get_card_ele, () => false);
+		this.hand = new Hand<Card>(getEle("cards"), get_card_ele, () => {});
 		this.hand.indicate_new = true;
 		this.hand.allow_reshuffling = true;
+
+		this.players.click_callback = (plr_id) => this.callbacks.act({ GiveAway: plr_id });
+
+		this.setupButtons();
+		this.setupWishWindow();
 	}
 
-	// ---
+	// ===== Setups =====
+
+	private setupButtons() {
+		const onclick = (id: string, action: () => void) => {
+			getEle(id).addEventListener("click", action);
+		};
+		const act = this.callbacks.act;
+
+		onclick("play", () => this.playSelected());
+		onclick("pass", () => act({ Pass: this.player_id }));
+		onclick("announceTichu", () => act({ Announce: ["Tichu", this.player_id] }));
+		onclick("announceGTichu", () => act({ DecideGrandTichu: [true, this.player_id] }));
+		onclick("cancelGTichu", () => act({ DecideGrandTichu: [false, this.player_id] }));
+		onclick("exchange", () => this.exchange());
+	}
+
+	private setupWishWindow() {
+		const addButton = (text: string, wish: undefined | number) => {
+			const button = createEle("div", "Button", text);
+			button.addEventListener("click", () => this.playWish(wish));
+			getEle("wishButtons").append(button);
+		};
+
+		for (let num = 1; num < 14; ++num) addButton(number_name(num), num);
+		addButton("No wish", undefined);
+	}
 
 	oninit(client_id: ClientID, player_id: PlayerID, num_players: number) {
 		this.player_id = player_id;
 		this.players.oninit(client_id, player_id, num_players);
-	}
 
-	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {
-		this.player_names.set(player_id, data.name);
-		this.players.onclient(data, client_id, player_id);
-	}
-
-	onclientleave(client_id: ClientID) {
-		this.players.onclientleave(client_id);
-	}
-
-	onchatmessage(msg: string, client_id: ClientID) {
-		this.players.onchatmessage(msg, client_id);
-	}
-
-	// ---
-
-	setupInformation() {
-		this.setupPoints();
-		this.setupPlayerinfo();
-
-		for (let i = 0; i < this.game.players.length; ++i) {
-			let ele = $('<div class="PlayerInfo"></div>');
-
-			let cards = $(`<div>Cards: <span text="num_cards${i}">0</span></div>`);
-			let pass_info = $(`<div id="passInfo${i}"></div>`);
-
-			ele.append(cards).append(pass_info);
-
-			this.players.addEle(ele, i);
+		for (let id = 0; id < num_players; ++id) {
+			const ele = createEle("div", "PlayerInfo");
+			ele.innerHTML = `
+				<div>Cards: <span text="num_cards${id}">0</span></div>
+				<div text="pass_info${id}"></div>
+			`;
+			this.players.addEle(ele, id);
 		}
-
-		let end = this.game.setting.end_condition;
-		$("#goal").text(`Tichu ${end.Points}`);
-		$("#wishIndicator").display(false);
 	}
 
-	setupPlayerinfo() {
-		let container = $("#playerInfo");
+	/// Create everything that only depends on the setting
+	setup(setting: Setting, view: View) {
+		this.view = view;
+		getEle("goal").textContent = `Tichu ${setting.end_condition.Points}`;
 
-		for (let plr = 0; plr < this.game.players.length; ++plr) {
-			let ele = $("<div>")
-				.append($(`<span text="short_player${plr}">`))
-				.append($(`<span> (Cards: <span text="num_cards${plr}">0</span>)</span> `))
-				.append($(`<span id="infoPlayer">`));
+		this.setupTeams();
+		this.setupPlayerInfo();
+		this.setupExchangeSlots();
 
-			container.append(ele);
+		for (const [plr_id, name] of this.player_names) this.updateName(plr_id, name);
+	}
+
+	private setupTeams() {
+		const eles = this.view.teams.map((team, team_id) => {
+			const names = team.players.map((id) => `<span text="short_player${id}">???</span>`);
+			const ele = createEle("div");
+			ele.innerHTML = `${names.join(" + ")}: <span text="points_team${team_id}">0</span>`;
+			return ele;
+		});
+
+		getEle("teampoints").replaceChildren(...eles);
+	}
+
+	private setupPlayerInfo() {
+		const eles = this.view.players.map((_, id) => {
+			const ele = createEle("div");
+			ele.innerHTML = `
+				<span text="short_player${id}">???</span>
+				<span>(Cards: <span text="num_cards${id}">0</span>)</span>
+			`;
+			return ele;
+		});
+
+		getEle("playerInfo").replaceChildren(...eles);
+	}
+
+	/// Create a slot for each other player
+	private setupExchangeSlots() {
+		const slots = this.view.players.slice(1).map((_, i) => {
+			const slot = createEle("div");
+			slot.id = `exchange${i}`;
+			slot.ondragover = (e) => e.preventDefault();
+			slot.ondrop = (e) => this.dropIntoSlot(e, slot);
+			return slot;
+		});
+
+		exchangeHolder.replaceChildren(...slots);
+	}
+
+	// ===== Actions =====
+
+	private playSelected() {
+		const tricks = this.callbacks.getLegalTricks(this.hand.get_selected());
+
+		if (tricks.length === 1) this.playTrick(tricks[0]);
+		else if (tricks.length > 1) this.openTrickWindow(tricks);
+	}
+
+	private openTrickWindow(tricks: Trick[]) {
+		const options = tricks.map((trick) => {
+			const ele = createEle("div");
+			ele.append(trick_to_ele(trick));
+			ele.addEventListener("click", () => {
+				setVisible(trickWindow, false);
+				this.playTrick(trick);
+			});
+			return ele;
+		});
+
+		getEle("tricklist").replaceChildren(...options);
+		setVisible(trickWindow, true);
+	}
+
+	/// Play the trick, but ask for a wish first if it contains the One
+	private playTrick(trick: Trick) {
+		if (this.hand.get_selected().some(is_one)) {
+			this.wish_trick = trick;
+			setVisible(wishWindow, true);
+		} else {
+			this.callbacks.act({ Play: [trick, undefined, this.player_id] });
 		}
-
-		this.showInfos(false);
 	}
 
-	setupPoints() {
-		for (let tid = 0; tid < this.game.teams.length; ++tid) {
-			let plrs = Array.from(this.game.get_players_of_team(tid));
-			let ele = $("<div>");
+	private playWish(wish: undefined | number) {
+		setVisible(wishWindow, false);
+		if (this.wish_trick === undefined) return;
 
-			for (const [i, pid] of plrs.entries()) {
-				ele.append($(`<span text="short_player${pid}" text=>???</span>`));
-				if (i + 1 < plrs.length) ele.append($("<span> + </span>"));
+		this.callbacks.act({ Play: [this.wish_trick, wish, this.player_id] });
+		this.wish_trick = undefined;
+	}
+
+	private dropIntoSlot(e: DragEvent, slot: HTMLElement) {
+		const card = document.getElementById(e.dataTransfer?.getData("id") || "");
+		const parent = document.getElementById(e.dataTransfer?.getData("parent") || "");
+		if (!card || !parent || !this.view.can_exchange) return;
+
+		// Swap with the card that's already in the slot
+		parent.append(...Array.from(slot.children));
+		slot.append(card);
+	}
+
+	private getSlotCards(): Card[] {
+		const eles = Array.from(exchangeHolder.children).flatMap((slot) => Array.from(slot.children));
+		const cards = eles.map((ele) => get_card_of_ele(ele));
+		return cards.filter((card): card is Card => card !== undefined);
+	}
+
+	private exchange() {
+		// It's illegal if not all slots are filled
+		this.callbacks.act({ ExchangeCards: this.getSlotCards() });
+	}
+
+	// ===== Effects =====
+
+	playEffect(effect: Effect) {
+		// Those are handled by Main
+		if (effect === "SettingChanged" || effect === "RoundEnded") return;
+
+		if ("Announced" in effect) {
+			const { plr_id, tichu } = effect.Announced;
+			this.message(TICHU_NAMES[tichu], plr_id);
+		} else if ("Wished" in effect) {
+			const { plr_id, number } = effect.Wished;
+			this.message(`I wish: ${number_name(number)}`, plr_id);
+		} else if ("ReceivedDragon" in effect) {
+			this.message("I received the dragon!", effect.ReceivedDragon.plr_id);
+		} else if ("ReceivedCards" in effect) {
+			for (const { plr_id, card } of effect.ReceivedCards.cards) {
+				this.players.setMessage(get_card_ele(card), plr_id, 20000);
 			}
-
-			ele.append($("<span>: </span>"));
-			ele.append($("<span>0</span>").attr("text", "points_team" + tid));
-
-			$("#teampoints").append(ele);
 		}
 	}
 
-	setupPlayPass(onplay: (trick: Trick, wish: undefined | number) => void, onpass: () => void) {
-		$("#play").click(() => {
-			let cards = this.hand.get_selected();
-			let cardset = Cardset.from_list(cards);
-			let tricks = parse_all_tricks(cardset);
+	private message(msg: string, plr_id: PlayerID) {
+		this.players.setMessage(msg, plr_id);
+		this.callbacks.onmessage(msg, plr_id);
+	}
 
-			console.log(tricks);
-			if (tricks.length == 0) return;
+	// ===== Render =====
 
-			let wish = false;
-			for (let card of cards) {
-				if (card.color == 4 && card.number == 0) wish = true;
-			}
+	render(view: View) {
+		this.view = view;
 
-			let callback = (trick: Trick) => {
-				if (wish) {
-					this.wish_trick = trick;
-					this.startWishing();
-				} else {
-					onplay(trick, undefined);
-				}
+		this.renderExchangeWindow();
+		this.renderHand();
+		this.renderTable();
+		this.renderPlayers();
+		this.renderButtons();
+		this.renderDetails();
+		this.renderEndWindow();
+
+		if (view.phase !== "Playing") {
+			setVisible(trickWindow, false);
+			setVisible(wishWindow, false);
+		}
+	}
+
+	private renderExchangeWindow() {
+		const is_open = this.view.phase === "Exchange";
+
+		setVisible(getEle("exchangeWindow"), is_open);
+		exchangeButton.classList.toggle("Disabled", !this.view.can_exchange);
+
+		if (!is_open) {
+			for (const slot of Array.from(exchangeHolder.children)) slot.replaceChildren();
+		}
+	}
+
+	/// Only change what's different, so the player's order and selection is kept
+	private renderHand() {
+		const slot_ids = new Set(this.getSlotCards().map((card) => get_card_id(card)));
+		const cards = this.view.hand.filter((card) => !slot_ids.has(get_card_id(card)));
+		const ids = cards.map((card) => get_card_id(card));
+
+		const old_cards = this.hand.getCards();
+		const old_ids = new Set(old_cards.map((card) => get_card_id(card)));
+
+		for (const card of old_cards) {
+			if (!ids.includes(get_card_id(card))) this.hand.erase(card);
+		}
+
+		const new_cards = cards.filter((card) => !old_ids.has(get_card_id(card)));
+		for (const card of new_cards) this.hand.appendCard(card);
+		if (new_cards.length > 0) this.hand.sort((card) => ids.indexOf(get_card_id(card)));
+
+		const selecting = this.view.phase === "Playing";
+		if (this.hand.selecting !== selecting) this.hand.selectMode(selecting);
+		this.hand.setLegality(() => !this.view.must_give_away);
+	}
+
+	private renderTable() {
+		const { trick_opt, wish_opt } = this.view;
+
+		const tricks = trick_opt ? [trick_to_ele(trick_opt)] : [];
+		getEle("carpet").replaceChildren(...tricks);
+
+		const has_wish = typeof wish_opt === "number";
+		setVisible(getEle("wishIndicator"), has_wish);
+		if (has_wish) getEle("wishedNumber").textContent = number_name(wish_opt);
+	}
+
+	private renderPlayers() {
+		const { players, teams, current_player_opt, must_give_away } = this.view;
+		const own_team = teams.find((team) => team.players.includes(this.player_id));
+
+		players.forEach((plr, id) => {
+			const is_teammate = own_team?.players.includes(id) ?? false;
+			const classes: Record<string, boolean> = {
+				Active: plr.is_deciding,
+				Finished: plr.is_finished,
+				Passed: plr.has_passed,
+				Best: plr.has_best_trick,
+				AnnouncedTichu: plr.tichu === "Tichu",
+				AnnouncedGrandTichu: plr.tichu === "GrandTichu",
+				Disabled: must_give_away && is_teammate,
 			};
 
-			if (tricks.length === 1) {
-				callback(tricks[0]);
-			} else {
-				this.openTrickwindow(callback, tricks);
-			}
-		});
-
-		this.setupWish((num) => {
-			if (this.wish_trick === undefined) return;
-			onplay(this.wish_trick, num);
-			this.wish_trick = undefined;
-		});
-
-		$("#pass").click(onpass);
-	}
-
-	setupButtons() {
-		// $("#sort").click(() => {
-		// this.hand.sort((card) => {
-		// return card.number + 100*(+(card.color == 4));
-		// });
-		// });
-		// $("#sort").display(true);
-	}
-
-	setupTichuAnnounce(ontichu: () => void, ongtdecision: (gt: boolean) => void) {
-		$("#announceTichu").click(ontichu);
-		$("#announceGTichu").click(() => {
-			ongtdecision(true);
-		});
-		$("#cancelGTichu").click(() => {
-			ongtdecision(false);
-		});
-	}
-
-	setupExchangeWindow(exchangeCallback: (cards: Card[]) => void) {
-		let num = this.game.players.length - 1;
-
-		let container = $("#exchangeHolder");
-		for (let i = 0; i < num; ++i) {
-			let ele = $("<div>").attr("id", `exchange${i}`);
-
-			ele[0].ondragover = (e) => e.preventDefault();
-
-			ele[0].ondrop = (e) => {
-				let cardstr = e.dataTransfer?.getData("card");
-				let par_id = e.dataTransfer?.getData("parent");
-				let id = e.dataTransfer?.getData("id");
-
-				if (cardstr === undefined || par_id == undefined || id === undefined) return;
-				let card = $(`#${id}`);
-				let parent = $(`#${par_id}`);
-
-				ele.children().each((_, child) => {
-					$(child).appendTo(parent);
-				});
-
-				card.appendTo(ele);
-			};
-
-			container.append(ele);
-		}
-
-		let but = $("#exchange");
-		but.click(() => {
-			let cards = container.children().map((_, child) => {
-				let ele = child.children[0];
-				let data = $(ele).data(DATA) as Card;
-				return data;
-			});
-
-			let list = Array.from(cards);
-
-			but.addClass("Disabled");
-			exchangeCallback(list);
-		});
-	}
-
-	setupWish(callback: (num: number | undefined) => void) {
-		let container = $("#wishButtons");
-
-		let call = (num: number | undefined) => {
-			callback(num);
-			$("#wishWindow").display(false);
-		};
-
-		for (let num = 1; num < 14; ++num) {
-			let but = $('<div class="Button">')
-				.text(number_name(num))
-				.click(() => call(num));
-
-			container.append(but);
-		}
-
-		let no_wish = $('<div class="Button">')
-			.text("No wish")
-			.click(() => call(undefined));
-		container.append(no_wish);
-	}
-
-	// ---
-
-	displayInfo(text: string | undefined) {
-		if (text === undefined) {
-			$("#infoWindow").display(false);
-		} else {
-			$("#infoWindow").display(true).text(text);
-		}
-	}
-
-	openTrickwindow(callback: (trick: Trick) => void, tricks: Trick[]) {
-		if (tricks.length === 0) return;
-		let container = $("#tricklist");
-
-		for (let trick of tricks) {
-			let ele = $("<div>")
-				.append(trick_to_ele(trick))
-				.click(() => {
-					callback(trick);
-					$("#trickWindow").display(false);
-				});
-
-			container.append(ele);
-		}
-
-		$("#trickWindow").display(true);
-	}
-
-	openEndwindow() {
-		this.hand.clear();
-		this.players.setCurrent(undefined);
-
-		let teams = this.game.rank_teams();
-		let container = $("#endTeams");
-
-		container.html("");
-
-		for (let i = 0; i < teams.length; ++i) {
-			let team_id = teams[i];
-			let points = this.game.teams[team_id].points;
-
-			let place = i + 1;
-			let plr_ids = Array.from(this.game.get_players_of_team(team_id));
-
-			// Update the title
-			if (plr_ids.includes(this.player_id)) $("#endResult").text(`You are on place ${place}!`);
-
-			let name = plr_ids.map((pid) => this.player_names.get(pid) || "???").join(", ");
-			let title = `${place}. ${name} (${points})`;
-
-			let ele = $(`<h${place}>`).text(title);
-			container.append(ele);
-		}
-
-		$("#endWindow").css("display", "flex");
-	}
-
-	hideButtons() {
-		$("#buttonRow")
-			.children()
-			.each((_, ele) => {
-				$(ele).display(false);
-			});
-	}
-
-	startExchange() {
-		this.hand.selectMode(false);
-		this.hand.setSelected(() => false);
-		$("#exchange").removeClass("Disabled");
-		$("#exchangeWindow").display(true);
-		$("#exchangeHolder")
-			.children()
-			.each((_, ele) => {
-				$(ele).html("");
-			});
-	}
-
-	stopExchange() {
-		this.hand.selectMode(true);
-		$("#exchangeWindow").display(false);
-	}
-
-	startWishing() {
-		$("#wishWindow").display(true);
-	}
-
-	// ---
-
-	set_cards(cardset: Cardset | Card[]) {
-		this.hand.clear();
-		this.add_cards(cardset);
-	}
-
-	add_cards(cardset: Cardset | Card[]) {
-		let cards = undefined;
-
-		if (!Array.isArray(cardset)) cards = cardset.as_vec();
-		else cards = cardset;
-
-		console.log(cards);
-
-		for (let card of cards) this.hand.appendCard(card);
-		this.hand.sort((card) => {
-			return card.number + 100 * +(card.color == 4);
-		});
-	}
-
-	update_gt_buttons() {
-		let show = this.game.can_announce_gt(this.player_id);
-
-		$("#announceGTichu").display(show);
-		$("#cancelGTichu").display(show);
-	}
-
-	play_trick(trick: Trick) {
-		let ele = trick_to_ele(trick);
-		$("#carpet").html(ele[0]);
-	}
-
-	clean_carpet() {
-		$("#carpet").html("");
-	}
-
-	// ---
-
-	indicatePass(plr: PlayerID) {
-		$(`#passInfo${plr}`).text("Passed");
-		this.players.toggleClass("Passed", plr, true);
-	}
-
-	indicateWish(wish: number | undefined) {
-		$("#wishIndicator").display(wish !== undefined);
-		if (wish !== undefined) {
-			let name = number_name(wish);
-			$("#wishedNumber").text(name);
-		}
-	}
-
-	clearPassInfo() {
-		for (let i = 0; i < this.game.players.length; ++i) {
-			$(`#passInfo${i}`).text("");
-			this.players.toggleClass("Passed", i, false);
-		}
-	}
-
-	indicateActive(plr: PlayerID, indicate = true) {
-		this.players.toggleClass("Active", plr, indicate);
-	}
-
-	indicateFinished(plr: PlayerID, indicate = true) {
-		this.players.toggleClass("Finished", plr, indicate);
-	}
-
-	indicateTichu(plr: PlayerID, indicate = true) {
-		this.players.toggleClass("AnnouncedTichu", plr, indicate);
-	}
-
-	indicateGrandTichu(plr: PlayerID, indicate = true) {
-		this.players.toggleClass("AnnouncedGrandTichu", plr, indicate);
-	}
-
-	clearPlayerStates() {
-		for (let plr = 0; plr < this.game.players.length; ++plr) {
-			this.players.toggleClass("Active", plr, false);
-			this.players.toggleClass("Finished", plr, false);
-		}
-	}
-
-	indicateGiveAwayPhase(active: boolean = true) {
-		if (active) {
-			let team_id = this.game.players[this.player_id].team_id;
-
-			this.updatePhase("GiveAway");
-			if (this.player_id == this.game.current_player) {
-				this.hand.setIllegal();
-				this.displayInfo("Choose an opponent to give the dragon.");
-
-				for (let i = 0; i < this.game.players.length; ++i) {
-					if (team_id != this.game.players[i].team_id) continue;
-					this.players.toggleClass("Disabled", i, true);
-				}
-			}
-		} else {
-			for (let i = 0; i < this.game.players.length; ++i) {
-				this.players.toggleClass("Disabled", i, false);
+			for (const [name, state] of Object.entries(classes)) {
+				this.players.toggleClass(name, id, state);
 			}
 
-			this.updatePhase("Playing");
-			this.hand.setLegality(() => true);
-			this.displayInfo(undefined);
-			this.updateOnTurn();
-			this.clean_carpet();
-		}
+			setTextOf(`num_cards${id}`, `${plr.num_cards}`);
+			setTextOf(`pass_info${id}`, plr.has_passed ? "Passed" : "");
+		});
+
+		this.players.setCurrent(current_player_opt ?? undefined);
 	}
 
-	// ---
+	private renderButtons() {
+		const { can_play, can_pass, can_announce, can_decide_gt } = this.view;
 
-	updateOnTurn() {
-		let phase = this.game.phase;
-		let is_onturn = this.game.current_player == this.player_id;
-
-		if (phase === "Playing") {
-			let cards = this.hand.getCards();
-			let can_bomb = contains_bomb(cards);
-			let can_pass = is_onturn && this.game.can_pass(this.player_id);
-
-			$("#play").display(is_onturn || can_bomb);
-			$("#pass").display(can_pass);
-		} else if (phase === "GiveAway") {
-			$("#play").display(false);
-			$("#pass").display(false);
-		}
-
-		this.players.setCurrent(this.game.current_player);
+		setVisible(getEle("play"), can_play);
+		setVisible(getEle("pass"), can_pass);
+		setVisible(getEle("announceTichu"), can_announce);
+		setVisible(getEle("announceGTichu"), can_decide_gt);
+		setVisible(getEle("cancelGTichu"), can_decide_gt);
 	}
 
-	updateTichubutton(show?: boolean) {
-		if (show === undefined) {
-			let display = this.game.can_announce(this.player_id);
-			$("#announceTichu").display(display);
-		} else {
-			$("#announceTichu").display(show);
-		}
+	private renderDetails() {
+		const { phase, teams, must_give_away } = this.view;
+
+		getEle("gamePhase").textContent = phase;
+		teams.forEach((team, id) => setTextOf(`points_team${id}`, `${team.points}`));
+
+		const info = getEle("infoWindow");
+		info.textContent = "Choose an opponent to give the dragon.";
+		setVisible(info, must_give_away);
 	}
 
-	updatePoints() {
-		this.game.teams.map((team, idx) => $(`*[text="points_team${idx}"]`).text(team.points));
-	}
+	private renderEndWindow() {
+		const { phase, ranking, teams } = this.view;
 
-	updateHandsize(plr?: PlayerID) {
-		if (plr === undefined) {
-			let num_players = this.game.players.length;
-			for (let i = 0; i < num_players; ++i) {
-				this.updateHandsize(i);
+		const is_over = phase === "GameOver";
+		getEle("endWindow").style.display = is_over ? "flex" : "none";
+		if (!is_over) return;
+
+		const eles = ranking.map((team_id, i) => {
+			const place = i + 1;
+			const team = teams[team_id];
+
+			if (team.players.includes(this.player_id)) {
+				getEle("endResult").textContent = `You are on place ${place}!`;
 			}
-		} else {
-			let sz = this.game.players[plr].num_cards;
-			$(`*[text="num_cards${plr}"]`).text(sz);
-		}
+
+			const names = team.players.map((id) => this.player_names.get(id) || "???");
+			const ele = document.createElement(`h${place}`);
+			ele.textContent = `${place}. ${names.join(", ")} (${team.points})`;
+			return ele;
+		});
+
+		getEle("endTeams").replaceChildren(...eles);
 	}
 
-	showInfos(show: boolean = true) {
-		let css = ["hidden", "visible"][+show];
-		$("#playerInfo").css("visibility", css);
-	}
+	// ===== Names =====
 
-	updatePhase(phase: string) {
-		$("#gamePhase").text(phase);
+	updateName(player_id: PlayerID, name: string) {
+		this.player_names.set(player_id, name);
+
+		setTextOf(`player${player_id}`, name);
+		setTextOf(`short_player${player_id}`, name.substring(0, 3) || "???");
 	}
 }

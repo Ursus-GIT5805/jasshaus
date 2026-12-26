@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::*;
 use htmlform::*;
 use htmlform_macros::*;
 
-use crate::card::NUM_CARDS;
+use crate::{card::NUM_CARDS, preset::setting_classic};
 
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
@@ -51,20 +51,29 @@ pub struct Setting {
 	pub fast_finish_points: i32,
 }
 
+/// Number of cards each player receives
+// TODO actually calculate depending on deck size
+pub const CARDS_PER_PLAYER: usize = 14;
+
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum LegalityError {
-	MorePlayerThanCards,
+	TooFewPlayers,
+	TooManyPlayers,
 	TooManyGTCards,
 }
 
 impl Setting {
 	pub fn is_legal(&self) -> Result<(), LegalityError> {
-		let cards_per_player = NUM_CARDS / self.num_players;
+		let max_players = NUM_CARDS / CARDS_PER_PLAYER;
 
-		if self.num_players < NUM_CARDS {
-			return Err(LegalityError::MorePlayerThanCards);
+		// Both teams need a player
+		if self.num_players < 2 {
+			return Err(LegalityError::TooFewPlayers);
 		}
-		if self.num_cards_gt < cards_per_player {
+		if max_players < self.num_players {
+			return Err(LegalityError::TooManyPlayers);
+		}
+		if CARDS_PER_PLAYER < self.num_cards_gt {
 			return Err(LegalityError::TooManyGTCards);
 		}
 
@@ -74,23 +83,8 @@ impl Setting {
 
 impl Default for Setting {
 	fn default() -> Self {
-		Self {
-			num_players: 4,
-			end_condition: EndCondition::Points(1000),
-			num_cards_gt: 8,
-			skip_exchange: false,
-
-			tichu_points: 100,
-			grand_tichu_points: 200,
-			fast_finish_points: 100,
-		}
+		setting_classic()
 	}
-}
-
-#[cfg(target_family = "wasm")]
-#[wasm_bindgen]
-pub fn setting_classic() -> Setting {
-	Setting::default()
 }
 
 #[cfg(target_family = "wasm")]

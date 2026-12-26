@@ -1,33 +1,37 @@
 import { ClientSetting, get_client_settings } from "./clientsetting.js";
 import { Main } from "./game.js";
 import init from "../pkg/tichu_game.js";
-import { determine_ws_url, DEV_MODE, ROOM_ID } from "./utility.js";
+import { createEle, setTextOf } from "./dom.js";
+import { determine_ws_url, DEV_MODE, getEle, ROOM_ID } from "./utility.js";
 import { get_setting_form, save_tichu_setting } from "./tichusettings.js";
 
 const WS_URL = `${determine_ws_url(7998)}/${ROOM_ID}`;
 
 // ---
 
-const SettingWindow = $("#settingsWindow");
+const SettingWindow = getEle("settingsWindow");
 
 function setupSettings() {
 	let form = get_setting_form();
 	if (!form.ele) return;
 
-	$("#settings").append(form.ele);
+	getEle("settings").append(form.ele);
 	window.onbeforeunload = () => save_tichu_setting(form.get());
 
 	let toggle = () => {
-		let visible = SettingWindow.css("display") !== "none";
-		let style = ["flex", "none"][+visible];
-		SettingWindow.css("display", style);
+		let visible = getComputedStyle(SettingWindow).display !== "none";
+		SettingWindow.style.display = visible ? "none" : "flex";
 	};
 
-	let button = $("<img>").attr("src", "img/settings.svg").addClass("ActionButton").click(toggle);
+	let button = createEle("img", "ActionButton");
+	button.src = "img/settings.svg";
+	button.addEventListener("click", toggle);
 
-	SettingWindow.find("#closeSettings").click(toggle);
+	SettingWindow.querySelectorAll("#closeSettings").forEach((ele) => {
+		ele.addEventListener("click", toggle);
+	});
 
-	$("#botleftbuttons").append(button);
+	getEle("botleftbuttons").append(button);
 }
 
 // ---
@@ -43,7 +47,7 @@ window.onload = async () => {
 
 	try {
 		main.comm.initChat((msg) => main.wshandler.sendChatmessage(msg));
-		$("#botrightbuttons").append(main.comm.createChatbutton());
+		getEle("botrightbuttons").append(main.comm.createChatbutton());
 	} catch (e) {
 		console.error(e);
 	}
@@ -59,12 +63,12 @@ window.onload = async () => {
 			);
 			main.wshandler.rtc_start();
 
-			$("#botrightbuttons").append(main.comm.createMicbutton());
+			getEle("botrightbuttons").append(main.comm.createMicbutton());
 		});
 	}
 
 	setupSettings();
 
-	if (ROOM_ID) $(`*[text="room_id"]`).text(ROOM_ID);
+	if (ROOM_ID) setTextOf("room_id", ROOM_ID);
 	if (DEV_MODE) console.log("Started WS");
 };

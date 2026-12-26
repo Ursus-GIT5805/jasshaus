@@ -11,9 +11,13 @@ use crate::trick::Trick;
 use rand::seq::IteratorRandom;
 
 pub const NUM_COLORS: usize = 4;
-pub const NUM_NUMBERS: usize = 14;
+pub const NUM_NUMBERS: usize = 13;
 pub const NUM_SPECIAL_CARDS: usize = 4;
 pub const NUM_CARDS: usize = NUM_COLORS * NUM_NUMBERS + NUM_SPECIAL_CARDS;
+
+/// Card numbers go from 1 (two) to 13 (ace), while 0 is only used by the One.
+/// So this is the end of the range containing all numbers.
+pub const NUMBER_END: usize = NUM_NUMBERS + 1;
 
 /// The standard card struct.
 /// Contains a color and a number.
@@ -45,18 +49,18 @@ impl Card {
 
 	pub fn from_id(card_id: u8) -> Self {
 		Card {
-			color: card_id / NUM_NUMBERS as u8,
-			number: card_id % NUM_NUMBERS as u8,
+			color: card_id / NUMBER_END as u8,
+			number: card_id % NUMBER_END as u8,
 		}
 	}
 
 	pub fn get_id(&self) -> u8 {
-		self.color * NUM_NUMBERS as u8 + self.number
+		self.color * NUMBER_END as u8 + self.number
 	}
 
 	pub fn is_legal(&self) -> bool {
 		let norm = (0..NUM_COLORS as u8).contains(&self.color)
-			&& (0..NUM_NUMBERS as u8).contains(&self.number);
+			&& (1..NUMBER_END as u8).contains(&self.number);
 		let spec = self.color == SPECIAL_COLOR && (0..4).contains(&self.number);
 		norm || spec
 	}
@@ -72,7 +76,7 @@ impl Default for Card {
 /// Return a Vec<Card> containing all possible cards
 pub fn all_cards() -> Vec<Card> {
 	(0..NUM_COLORS)
-		.flat_map(|col| (1..NUM_NUMBERS).map(move |num| Card::new(col as u8, num as u8)))
+		.flat_map(|col| (1..NUMBER_END).map(move |num| Card::new(col as u8, num as u8)))
 		.chain(SPECIAL_CARDS)
 		.collect()
 }
@@ -82,7 +86,9 @@ pub fn get_card_id(card: Card) -> u8 {
 	card.get_id()
 }
 
-const CARDSET_N: usize = (NUM_CARDS >> 3) + (NUM_CARDS & 0b111 > 0) as usize;
+/// Number of card IDs, which is more than NUM_CARDS since the number 0 isn't used by the colors
+const NUM_IDS: usize = NUM_COLORS * NUMBER_END + NUM_SPECIAL_CARDS;
+const CARDSET_N: usize = NUM_IDS.div_ceil(8);
 
 /// A bitset containing cards info
 /// There are no duplicates.
@@ -143,7 +149,7 @@ impl Cardset {
 	}
 
 	pub fn is_empty(&self) -> bool {
-		self.bs.is_empty()
+		self.len() == 0
 	}
 
 	pub fn contains(&self, card: Card) -> bool {
@@ -296,7 +302,7 @@ impl Cardset {
 	pub fn get_number_histogram(&self) -> Vec<Vec<u8>> {
 		let cards = self.as_vec();
 
-		let mut hist = vec![vec![]; NUM_NUMBERS];
+		let mut hist = vec![vec![]; NUMBER_END];
 		for card in cards {
 			if card.number != 0 && card.color == SPECIAL_COLOR {
 				continue;
@@ -311,32 +317,3 @@ impl Cardset {
 		self.contains(PHOENIX) as usize
 	}
 }
-
-/*#[cfg(test)]
-mod tests {
-	use super::*;
-	use rand::Rng;
-
-	#[test]
-	fn playtype_cardset_conversion() {
-		let set = Cardset::from_list(all_cards());
-		let init_hash = set.get_hash();
-
-		let mut rng = rand::thread_rng();
-
-		for i in 0..2000 {
-			let hash = rng.gen::<u64>() & init_hash;
-			let cards = Cardset::from_hash(hash);
-
-			println!("{:?}", cards.as_vec());
-
-			match Trick::try_from( cards ) {
-				Ok(p) => {
-					let cset: Cardset = p.into();
-					assert_eq!(cset, cards);
-				},
-				Err(_) => {},
-			}
-		}
-	}
-}*/

@@ -2,55 +2,66 @@ import { createForm } from "./formcreator.js";
 import { get_client_settings, getClientSettingForm, save_client_setting } from "./clientsetting.js";
 import { construct_fetch_url, enter_room, get_rooms, request_room } from "./roomfinder.js";
 
-import init, { get_gamesettingform, setting_classic } from "../pkg/tichu_game.js";
+import init, { get_gamesettingform, get_presets, Preset, Setting } from "../pkg/tichu_game.js";
+import { createEle } from "./dom.js";
 import { get_setting_form, save_tichu_setting } from "./tichusettings.js";
+import { getEle } from "./utility.js";
 
 const URL = construct_fetch_url(7998);
 
+function create_room_ele(room: any): HTMLElement {
+	let ratio = `${room.players.length}/${room.max_players}`;
+	let title = createEle("h2", "", `Room ${room.id} (${ratio})`);
+	let names = createEle("p", "", room.players.join(", "));
+
+	let join = createEle("button", "", "Enter");
+	join.addEventListener("click", () => enter_room(room.id));
+	let join_row = createEle("p");
+	join_row.append(join);
+
+	let ele = createEle("div", "Room");
+	ele.append(title, names, join_row);
+	return ele;
+}
+
 async function update_rooms() {
-	let rooms = undefined;
+	let container = getEle("rooms");
+	let rooms: any = undefined;
 
 	try {
 		rooms = await get_rooms(URL);
 	} catch (e) {
-		$("#rooms").text("Could not connect to server!").addClass("Error");
+		container.textContent = "Could not connect to server!";
+		container.classList.add("Error");
 		return;
 	}
 
-	let eles = rooms.map((room: any) => {
-		let ele = $("<div>").addClass("Room");
-		let join = $("<button>")
-			.text("Enter")
-			.click(() => enter_room(room.id));
-
-		let ratio = `${room.players.length}/${room.max_players}`;
-		let text = `Room ${room.id} (${ratio})`;
-
-		let title = $("<h2>").text(text);
-		let names = $("<p>").text(room.players.join(", "));
-
-		ele.append(title).append(names).append($("<p>").append(join));
-
-		return ele;
-	});
-
-	$("#rooms").removeClass("Error");
-	if (eles.length > 0) {
-		$("#rooms").html(eles);
+	container.classList.remove("Error");
+	if (rooms.length > 0) {
+		container.replaceChildren(...rooms.map(create_room_ele));
 	} else {
-		$("#rooms").text("No open room found.");
+		container.textContent = "No open room found.";
 	}
 }
 
-export function createGameSettingForm(): object {
+/// Convert the result of the form to a setting
+function getSelectedSetting(result: any, presets: Preset[]): undefined | Setting {
+	// Presets don't have any fields, so only their name is returned
+	if (typeof result !== "string") return result.custom;
+
+	return presets.find((preset) => preset.name === result)?.setting;
+}
+
+function createGameSettingForm(presets: Preset[]) {
 	let formdata = JSON.parse(get_gamesettingform());
 
-	let entire_form = {
+	const preset_forms = presets.map((preset) => [
+		preset.name,
+		{ "#name": preset.name, "#type": "none" },
+	]);
+	const entire_form = {
 		"#option": true,
-		classic: {
-			"#name": "Classic",
-			"#type": "none",
-		},
+		...Object.fromEntries(preset_forms),
 		custom: {
 			"#name": "Custom",
 			"#type": formdata,
@@ -59,8 +70,9 @@ export function createGameSettingForm(): object {
 
 	let form = createForm(entire_form, "Game Settings");
 
-	form.set({ custom: setting_classic() });
-	form.set("classic");
+	const default_preset = presets[0];
+	form.set({ custom: default_preset.setting });
+	form.set(default_preset.name);
 
 	return form;
 }
@@ -78,18 +90,15 @@ window.onload = async () => {
 		save_tichu_setting(game_settings.get());
 	};
 
-	if (client.ele) $("#settings").append(client.ele);
-	if (game_settings.ele) $("#settings").append(game_settings.ele);
+	if (client.ele) getEle("settings").append(client.ele);
+	if (game_settings.ele) getEle("settings").append(game_settings.ele);
 
-	let gameForm: any = createGameSettingForm();
+	const presets = get_presets();
+	const gameForm = createGameSettingForm(presets);
 
-	$("#gameSettings").append(gameForm.ele);
-	$("#createRoom").click(async () => {
-		let result = gameForm.get();
-
-		let data;
-		if (result === "classic") data = setting_classic();
-		if (result.hasOwnProperty("custom")) data = result["custom"];
+	if (gameForm.ele) getEle("gameSettings").append(gameForm.ele);
+	getEle("createRoom").addEventListener("click", async () => {
+		const data = getSelectedSetting(gameForm.get(), presets);
 
 		let response = await request_room(URL, data);
 
@@ -97,16 +106,13 @@ window.onload = async () => {
 			let room_id = await response.text();
 			enter_room(room_id);
 		} else {
-			$("#settingInfo").text(
-				"An error occured while creating a room. Have you entered valid data?",
-			);
+			getEle("settingInfo").textContent =
+				"An error occured while creating a room. Have you entered valid data?";
 		}
 	});
-	$("#manualRoomEnter").click(() => {
-		let id = $("#roomInput").val();
-		if (typeof id === "string" || typeof id === "number") {
-			enter_room(id);
-		}
+	getEle("manualRoomEnter").addEventListener("click", () => {
+		let input = getEle("roomInput") as HTMLInputElement;
+		enter_room(input.value);
 	});
 
 	update_rooms();
