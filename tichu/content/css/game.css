@@ -412,3 +412,7 @@ body > .PlayerMSG {
 
 	height: 50vh;
 }
+
+#wish_window {
+	bottom: var(--hand-height);
+}

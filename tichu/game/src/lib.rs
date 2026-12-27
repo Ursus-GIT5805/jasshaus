@@ -136,7 +136,7 @@ pub struct Game {
 	played_cards: Cardset,
 
 	pub first_finished: Option<usize>,
-	pub last_player: usize,
+	pub best_player: usize,
 	pub current_player: usize,
 
 	pub setting: Setting,
@@ -177,7 +177,7 @@ impl Game {
 			played_cards: Cardset::default(),
 
 			first_finished: None,
-			last_player: 0,
+			best_player: 0,
 			current_player: 0,
 
 			setting,
@@ -282,7 +282,7 @@ impl Game {
 	/// Proceed to the next player that will act next
 	fn proceed_to_next_player(&mut self) {
 		let num_players = self.players.len();
-		let end = self.last_player;
+		let end = self.best_player;
 		let mut cur = (self.current_player + 1) % num_players;
 
 		while self.players[cur].finished() && cur != end {
@@ -334,7 +334,7 @@ impl Game {
 		let power = rule.played_power(&trick, self.best_trick.as_ref());
 
 		self.played_cards.merge(&cards);
-		self.last_player = plr_id;
+		self.best_player = plr_id;
 		self.current_player = plr_id;
 
 		let plr = &mut self.players[plr_id];
@@ -368,7 +368,7 @@ impl Game {
 	pub fn pass(&mut self) {
 		self.proceed_to_next_player();
 
-		if self.current_player == self.last_player {
+		if self.current_player == self.best_player {
 			self.take_cards();
 		}
 	}
@@ -722,14 +722,14 @@ impl Game {
 impl Game {
 	/// Gives the played cards to the `last_player`, who leads next
 	fn collect_trick(&mut self) {
-		self.current_player = self.last_player;
-		let plr = &mut self.players[self.last_player];
+		self.current_player = self.best_player;
+		let plr = &mut self.players[self.best_player];
 		plr.won_cards.merge(&self.played_cards);
 
 		self.played_cards.clear();
 		self.best_trick = None;
 
-		if self.players[self.last_player].finished() {
+		if self.players[self.best_player].finished() {
 			self.proceed_to_next_player();
 		}
 	}
@@ -738,7 +738,7 @@ impl Game {
 	fn pass_lead_to_partner(&mut self, plr_id: PlayerID) {
 		let next = self.next_player_of_team(plr_id);
 		self.current_player = next;
-		self.last_player = next;
+		self.best_player = next;
 
 		if self.players[next].finished() {
 			self.proceed_to_next_player();

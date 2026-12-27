@@ -27,7 +27,7 @@
 		<div id="gameDetails" class="Board">
 			<b><u id="gamePhase"></u></b>
 			<div id="playerInfo"></div>
-			<b id="wishIndicator">Currently wished: <span id="wishedNumber"></span></b>
+			<b class="HideOnEmptySpan" id="wishIndicator">Current wish: <span text="wish_number"></span></b>
 		</div>
 
 		<div id="buttonRow">
@@ -67,6 +67,9 @@
 
 		<!-- Overlay effects -->
 
+		<div class="CenterX HideOnEmptySpan Board" id="wish_window" src="/img/boom.png">
+			Wish: <span text="wish_number"></span>
+		</div>
 		<img class="CenterXY" id="explosion" src="/img/boom.png"/>
 
 		<!-- Rest -->

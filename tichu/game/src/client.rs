@@ -425,7 +425,7 @@ impl GameClient {
 					is_deciding,
 					is_finished,
 					has_passed: self.passed.contains(&id),
-					has_best_trick: is_visible_trick_best && game.last_player == id,
+					has_best_trick: is_visible_trick_best && game.best_player == id,
 				}
 			})
 			.collect()

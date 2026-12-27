@@ -391,9 +391,8 @@ export class UI {
 		const tricks = trick_opt ? [trick_to_ele(trick_opt)] : [];
 		getEle("carpet").replaceChildren(...tricks);
 
-		const has_wish = typeof wish_opt === "number";
-		setVisible(getEle("wishIndicator"), has_wish);
-		if (has_wish) getEle("wishedNumber").textContent = number_name(wish_opt);
+		const wish_name = typeof wish_opt === "number" ? number_name(wish_opt) : "";
+		setTextOf("wish_number", wish_name)
 	}
 
 	private renderPlayers() {
