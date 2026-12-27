@@ -57,6 +57,8 @@ class LocalRTC {
 /// Plugin for GameClient
 /// Handles connected peers and their RTC connection
 export class PeerHandler<Data> {
+	/// Set as soon as the server tells us which client we are
+	own_id: ClientID = 0;
 	clients = new Map<ClientID, Client<Data>>();
 
 	rtc: undefined | LocalRTC = undefined;
@@ -134,11 +136,14 @@ export class PeerHandler<Data> {
 		console.log("RTC initiliased!");
 	}
 
+	/// Create a new connection to the client, which replaces the old one
 	setupRTC(id: ClientID) {
 		let client = this.clients.get(id);
 		let rtc = this.rtc;
 
 		if (rtc && client) {
+			client.rtc?.pc.close();
+
 			let callback = rtc.ice_callback;
 
 			if (callback) {
@@ -178,6 +183,10 @@ export class PeerHandler<Data> {
 			console.error("rtc_onoffer called but RTC not initialised!");
 			return undefined;
 		}
+
+		// If both sent an offer at the same time, only the one of the lower ID counts
+		let has_sent_offer = this.clients.get(client_id)?.rtc !== undefined;
+		if (has_sent_offer && this.own_id < client_id) return undefined;
 
 		this.setupRTC(client_id);
 

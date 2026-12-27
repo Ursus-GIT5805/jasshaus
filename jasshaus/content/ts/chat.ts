@@ -178,6 +178,7 @@ export class CommHandler extends PeerHandler<CommClientData> {
 	// ---
 
 	oninit(client: ClientID, plr: PlayerID) {
+		this.own_id = client;
 		this.set(client, this.setting.name, plr);
 	}
 
