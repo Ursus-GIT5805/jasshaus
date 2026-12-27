@@ -59,8 +59,9 @@ impl JassRoom {
 		let cards_per_player = cards.len() / plrs;
 		let mut hands = vec![Cardset::default(); plrs];
 
-		// FIXME: Handle if the number of cards isn't divisible by the number of players
-		for (i, card) in cards.into_iter().enumerate() {
+		// Some cards are left over if they can't be split evenly
+		let num_cards = self.game.cards_distributed();
+		for (i, card) in cards.into_iter().take(num_cards).enumerate() {
 			hands[i / cards_per_player].insert(card);
 		}
 
@@ -135,7 +136,15 @@ impl JassRoom {
 			self.send_show_points(clients, plr_id).await;
 		}
 
+		let had_marriage = self.game.player_with_played_marriage().is_some();
 		self.game.handle_event(PlayCard(card), plr_id);
+
+		// If the marriage ends the game, the clients must know who has it before the card
+		if let Some(marriage_plr) = self.game.player_with_played_marriage() {
+			if !had_marriage && self.game.should_end() {
+				clients.ev_send_to_all(HasMarriage(marriage_plr)).await;
+			}
+		}
 
 		// The clients need all shows before the card which ends the first turn
 		if self.game.get_turn() == 1 && self.game.fresh_turn() && self.game.setting.allow_shows {

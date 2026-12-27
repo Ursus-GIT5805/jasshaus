@@ -41,7 +41,8 @@ impl Game {
 		if self.current_player != plr_id {
 			return Err(GameError::NotOnTurn);
 		}
-		if !self.is_legal_card(&self.players[plr_id].hand, card) {
+		// The client could've sent a card that doesn't exist
+		if !card.is_legal() || !self.is_legal_card(&self.players[plr_id].hand, card) {
 			return Err(GameError::IllegalPlay);
 		}
 		Ok(())

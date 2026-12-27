@@ -96,6 +96,7 @@ fn playtype_settings(get_setting: impl Fn(Playtype) -> PlaytypeSetting) -> Vec<P
 pub fn setting_schieber() -> Setting {
 	Setting {
 		end_condition: EndCondition::Points(1000),
+		show_use_multiplicator: true,
 		playtype: playtype_settings(|pt| {
 			let multiplier_opt = match pt {
 				Playtype::Color(0) => Some(1),
@@ -117,7 +118,6 @@ pub fn setting_schieber() -> Setting {
 		..base()
 	}
 }
-
 
 pub fn setting_molotow() -> Setting {
 	Setting {
@@ -173,7 +173,6 @@ pub fn setting_coiffeur() -> Setting {
 		..base()
 	}
 }
-
 
 pub fn setting_all() -> Setting {
 	Setting {

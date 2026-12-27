@@ -272,7 +272,9 @@ pub fn legal_setting(setting: &Setting) -> bool {
 	// Some conditions which are illegal
 	let donts = vec![
 		setting.num_allowed() == 0,
+		setting.num_players == 0,
 		setting.num_players > NUM_CARDS,
+		setting.team_choosing == TeamChoosing::Periodic(0),
 		setting.playtype.len() != NUM_PLAYTYPES,
 		setting.point_recv_order.len() != NUM_POINT_SOURCES,
 	];

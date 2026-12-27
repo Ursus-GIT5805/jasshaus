@@ -236,7 +236,7 @@ pub struct Game {
 	pub setting: Setting,
 }
 
-#[wasm_bindgen]
+// #[wasm_bindgen]
 impl Game {
 	#[wasm_bindgen(constructor)]
 	pub fn new(setting: Setting) -> Self {
@@ -347,6 +347,10 @@ impl Game {
 			}
 		}
 
+		for team in self.teams.iter_mut() {
+			team.clear_round_data();
+		}
+
 		// Rotate to the next player who must announce
 		self.round += 1;
 		self.update_announce_player();
@@ -376,32 +380,44 @@ impl Game {
 		self.marriage = MarriageState::None;
 	}
 
+	pub fn does_team_get_points(&self, team_id: usize) -> bool {
+		let announcing_team = self
+			.players
+			.get(self.get_announcing_player())
+			.map(|p| p.team_id)
+			.unwrap_or(usize::MAX);
+
+		!self.setting.points_only_announcer || team_id == announcing_team
+	}
+
+	/// Returns the points the given team would get for the marriage
+	fn get_marriage_gain(&self, team_id: TeamID) -> i32 {
+		if !self.setting.allow_marriage || !self.does_team_get_points(team_id) {
+			return 0;
+		}
+
+		let mult = if self.setting.marriage_use_multiplicator {
+			self.get_multiplier()
+		} else {
+			1
+		};
+
+		mult * self.setting.marriage_points
+	}
+
 	/// Play the marriage for th given player
 	pub fn play_marriage(&mut self, plr: usize) {
-		let announcing_team = self.players[self.get_announcing_player()].team_id;
 		let team_id = self.players[plr].team_id;
 
 		self.marriage = MarriageState::PlayedBoth(plr);
-
-		let add_points = !self.setting.points_only_announcer || team_id == announcing_team;
-
-		if add_points {
-			let gain = self.setting.marriage_points;
-			let mult = self
-				.setting
-				.marriage_use_multiplicator
-				.then(|| self.get_multiplier())
-				.unwrap_or(1);
-
-			self.teams[team_id].marriage_points += mult * gain;
-		}
+		self.teams[team_id].marriage_points += self.get_marriage_gain(team_id);
 	}
 
 	/// Returns true if the given team would win with the marriage
 	pub fn marriage_would_win(&self, team_id: usize) -> bool {
 		match self.setting.end_condition {
 			EndCondition::Points(maxp) => {
-				maxp <= self.teams[team_id].cur_points() + self.setting.marriage_points
+				maxp <= self.teams[team_id].cur_points() + self.get_marriage_gain(team_id)
 			}
 			_ => false,
 		}
@@ -462,7 +478,7 @@ impl Game {
 		}
 	}
 
-	/// Returns the player who HAS played the marriage
+	/// Returns the player who played the marriage
 	pub fn player_with_played_marriage(&self) -> Option<usize> {
 		match self.marriage {
 			MarriageState::PlayedBoth(plr) => Some(plr),
@@ -492,10 +508,10 @@ impl Game {
 		let mut bestshow: Option<Show> = None;
 		let mut plr_id = 0;
 
-		let begplr = self.get_beginplayer();
+		let start_player = self.get_startplayer();
 		for i in 0..self.players.len() {
-			// Begin with the player that began the turn
-			let idx = (begplr + i) % self.players.len();
+			// Begin with the player that began the first turn, since they win if the shows are equal
+			let idx = (start_player + i) % self.players.len();
 
 			let show = match self.players[idx].get_best_show(&self.ruleset) {
 				Some(s) => s,
@@ -530,15 +546,14 @@ impl Game {
 			None => return,
 		};
 
-		let announcing_team = self.players[self.get_announcing_player()].team_id;
-		let add_points = self.setting.points_only_announcer || team_id == announcing_team;
+		let should_add_points = self.does_team_get_points(team_id);
 
 		// Handle shows
 		for plr in 0..self.players.len() {
 			if self.players[plr].team_id != team_id {
 				self.players[plr].shows.clear();
 				continue;
-			} else if !add_points {
+			} else if !should_add_points {
 				continue;
 			}
 
@@ -607,7 +622,7 @@ impl Game {
 			.merge(Cardset::from(self.played_cards.clone()));
 
 		for rule in self.setting.point_recv_order.clone() {
-			if self.should_end() {
+			if self.is_goal_reached() {
 				break;
 			}
 			match rule {
@@ -622,7 +637,7 @@ impl Game {
 		self.bestcard = None;
 		self.turncolor = None;
 
-		if !self.should_end() {
+		if !self.is_goal_reached() {
 			if self.round_ended() {
 				self.end_round();
 			} else {
@@ -669,6 +684,10 @@ impl Game {
 
 		let cards = Cardset::from(self.played_cards.clone());
 		let tid = self.players[self.best_player].team_id;
+		if !self.does_team_get_points(tid) {
+			return;
+		}
+
 		for show in cards.get_shows() {
 			let sp = {
 				let mut val = std::cmp::min(
@@ -720,7 +739,8 @@ impl Game {
 		// Rules regaring trumpf
 		if let Some(trumpf) = self.ruleset.get_active_trumpf_color() {
 			// If the given card is a trumpf queen or king, handle marriage
-			if card.color == trumpf
+			if self.setting.allow_marriage
+				&& card.color == trumpf
 				&& (card.number == 6 || card.number == 7)
 				&& Playtype::Everything != self.ruleset.playtype
 			{
@@ -742,7 +762,7 @@ impl Game {
 			// All players played!
 			self.end_turn();
 		} else if self.should_end() {
-			//self.end_game();
+			// self.end_game();
 		} else {
 			// Increment to next player
 			self.current_player = (self.current_player + 1) % self.players.len();
@@ -951,7 +971,7 @@ impl Game {
 		if !self.setting.allow_misere && misere {
 			return false;
 		}
-		if pt == Playtype::None {
+		if !pt.is_legal() {
 			return false;
 		}
 
@@ -1030,10 +1050,7 @@ impl Game {
 			team_id
 		};
 
-		let announce_team = self.players[self.get_announcing_player()].team_id;
-		let add_points = !self.setting.points_only_announcer || real_team_id == announce_team;
-
-		if add_points {
+		if self.does_team_get_points(real_team_id) {
 			self.teams[real_team_id].won_points += points * self.get_multiplier();
 		}
 	}
@@ -1042,14 +1059,17 @@ impl Game {
 	pub fn joker_legal(&self, joker: usize) -> bool {
 		match self.setting.announce {
 			AnnounceRule::Onetime { ref jokers, .. } => {
-				let smaller = joker < jokers.len();
+				if jokers.len() <= joker {
+					return false;
+				}
+
 				let used = self.teams[self.current_team()]
 					.announced
 					.as_ref()
 					.map(|ann| ann.has_joker(joker))
 					.unwrap_or(true);
 
-				smaller && !used
+				!used
 			}
 			_ => false,
 		}
@@ -1070,28 +1090,22 @@ impl Game {
 		self.turncolor.is_none()
 	}
 
-	/// Returns true if the round should end now
-	pub fn should_end(&self) -> bool {
-		let end_condition = match self.setting.end_condition {
+	/// Returns true if the end condition is fulfilled, so nobody gets points anymore
+	pub fn is_goal_reached(&self) -> bool {
+		match self.setting.end_condition {
 			EndCondition::Points(maxp) => match self.setting.point_eval {
 				PointEval::Add => self.teams.iter().any(|team| maxp <= team.cur_points()),
 				_ => self.teams.iter().any(|team| maxp <= team.points),
 			},
 			EndCondition::Rounds(r) => r as usize <= self.round,
 			EndCondition::None => false,
-		};
-
-		if end_condition {
-			return true;
 		}
+	}
 
-		if self.round_ended() {
-			if !self.can_someone_announce() {
-				return true;
-			}
-		}
-
-		false
+	/// Returns true if the game should end now
+	pub fn should_end(&self) -> bool {
+		let is_last_round_over = self.round_ended() && !self.can_someone_announce();
+		self.is_goal_reached() || is_last_round_over
 	}
 
 	pub fn can_someone_announce(&self) -> bool {

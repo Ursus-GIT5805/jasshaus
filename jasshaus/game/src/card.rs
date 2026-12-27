@@ -299,8 +299,17 @@ impl Cardset {
 	}
 
 	pub fn has_show(&self, show: Show) -> Result<(), ShowError> {
+		// The client could've sent a show that doesn't exist
+		if !Card::new(show.color, show.number).is_legal() {
+			return Err(ShowError::Illegal);
+		}
+		// 4-equals always have the first color, otherwise the same show could be counted 4 times
+		if show.row == 1 && show.color != 0 {
+			return Err(ShowError::Illegal);
+		}
+
 		// Rows that do not exist are not legal
-		if show.row < 1 || 9 < show.row || show.row == 2 {
+		if show.row < 1|| 9 < show.row || show.row == 2 {
 			return Err(ShowError::Illegal);
 		}
 		if show.row != 1 && show.number + show.row > 9 {

@@ -69,6 +69,15 @@ impl Playtype {
 		Some(res)
 	}
 
+	/// Returns true if the playtype can be announced, i.e. it has an ID
+	pub fn is_legal(&self) -> bool {
+		match self {
+			Playtype::Color(col) | Playtype::ColorDownup(col) => (*col as usize) < NUM_COLORS,
+			Playtype::None => false,
+			_ => true,
+		}
+	}
+
 	/// Returns the ID of the current playtype.
 	/// They have to map from a number between 0..NUM_PLAYTYPES
 	pub const fn get_id(&self) -> usize {
