@@ -21,6 +21,7 @@
 	margin: 0;
 	padding: 0;
 
+	width: max-content;
 	max-width: 100%;
 	height: var(--hand-height);
 
@@ -32,11 +33,8 @@
 		transform: translateY(-2rem);
 	}
 
-	.NewCard {
-		border-style: solid;
-		border-width: 4px;
-		border-color: #00FF00;
-	}
+	> .NewCard { border: 4px solid #00FF00; }
+	> .Hidden { display: none; }
 
 	.InsertLeft {
 		margin: 0 0 0 12px;
@@ -45,6 +43,21 @@
 	.InsertRight {
 		margin: 0 12px 0 0;
 	}
+
+	/* Fill the gap where the dragged card will be inserted */
+	.InsertLeft::after,
+	.InsertRight::after {
+		content: "";
+		position: absolute;
+		top: 0;
+
+		width: 12px;
+		height: 100%;
+		background-color: #FF8800;
+	}
+
+	.InsertLeft::after { right: 100%; }
+	.InsertRight::after { left: 100%; }
 }
 
 .Hand:empty {

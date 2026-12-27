@@ -9,6 +9,8 @@ export class Hand<Card extends object> {
 	play_handler: (ele: Card) => void;
 
 	selecting: boolean = false;
+	/// If the mouse was pressed outside of the hand. Pressing on a card drags it instead.
+	sweeping: boolean = false;
 	allow_reshuffling: boolean = false;
 
 	allow_clicks: boolean = true;
@@ -25,19 +27,40 @@ export class Hand<Card extends object> {
 
 		// ---
 
+		document.addEventListener("mousedown", (e) => {
+			this.sweeping = !this.container.contains(e.target as Node);
+		});
+
 		this.container.addEventListener("dragenter", (e) => {
 			e.preventDefault();
 			this.container.classList.add("DragOver");
 		});
 		this.container.ondragleave = (e: MouseEvent) => {
 			let rt = e.relatedTarget as HTMLElement;
-			if (this.container.contains(rt)) return;
-
-			this.container.classList.remove("DragOver");
+			if (!this.container.contains(rt)) this.clearDragMarks();
 		};
 
 		this.container.addEventListener("dragover", (e) => e.preventDefault());
-		this.container.addEventListener("drop", () => this.container.classList.remove("DragOver"));
+		this.container.addEventListener("drop", () => this.clearDragMarks());
+
+		// The browser can skip "dragleave" if the mouse moves fast
+		document.addEventListener("dragover", (e) => {
+			if (!this.container.contains(e.target as Node)) this.clearDragMarks();
+		});
+		document.addEventListener("dragend", () => this.clearDragMarks());
+	}
+
+	/// Remove the gap where the dragged card would be inserted
+	private clearInsertMarks() {
+		for (const child of Array.from(this.container.children)) {
+			child.classList.remove("InsertLeft", "InsertRight");
+		}
+	}
+
+	/// Remove everything that's only shown while dragging over the hand
+	private clearDragMarks() {
+		this.container.classList.remove("DragOver");
+		this.clearInsertMarks();
 	}
 
 	/// Get all cards in the current hand
@@ -72,10 +95,10 @@ export class Hand<Card extends object> {
 		});
 
 		ele.onmouseenter = (e) => {
-			if (this.selecting) {
-				// If left button is down
-				if (e.buttons == 1) ele.classList.toggle("Selected");
-			}
+			if (!this.selecting || !this.sweeping) return
+
+			// If left button is down
+			if (e.buttons == 1) ele.classList.toggle("Selected");
 		};
 
 		const card_string = JSON.stringify(card);
@@ -105,18 +128,18 @@ export class Hand<Card extends object> {
 			e.preventDefault();
 
 			let box = ele.getBoundingClientRect();
-			let on_left = e.offsetX < box.width / 2;
+			let on_left = e.clientX < box.left + box.width / 2;
 
-			ele.classList.toggle("InsertLeft", on_left);
-			ele.classList.toggle("InsertRight", !on_left);
-		};
-
-		ele.ondragleave = (e) => {
-			ele.classList.remove("InsertLeft", "InsertRight");
+			this.clearInsertMarks();
+			let cls = on_left ? "InsertLeft" : "InsertRight";
+			ele.classList.add(cls);
 		};
 
 		ele.ondrop = (e) => {
 			if (!this.allow_reshuffling) return;
+
+			// Insert it where the gap is shown
+			let on_left = ele.classList.contains("InsertLeft");
 
 			let id = e.dataTransfer?.getData("id");
 			let card = e.dataTransfer?.getData("card");
@@ -126,14 +149,8 @@ export class Hand<Card extends object> {
 			let dragged = document.getElementById(id);
 			if (!dragged) return;
 
-			let box = ele.getBoundingClientRect();
-			let on_left = e.offsetX < box.width / 2;
-
 			if (on_left) ele.parentNode?.insertBefore(dragged, ele);
 			else ele.parentNode?.insertBefore(dragged, ele.nextSibling);
-
-			dragged.classList.remove("InsertLeft", "InsertRight");
-			ele.classList.remove("InsertLeft", "InsertRight");
 		};
 
 		if (this.indicate_new) {
@@ -221,12 +238,20 @@ export class Hand<Card extends object> {
 
 	/// Determine for each card if it should appear selected
 	setSelected(handler: (card: Card) => boolean) {
-		Array.from(this.container.children).forEach((child) => {
+		for (let child of this.container.children) {
 			let htmlChild = child as HTMLElement;
 			let cc = cardDataMap.get(htmlChild) as Card;
 			if (handler(cc)) htmlChild.classList.add("Selected");
 			else htmlChild.classList.remove("Selected");
-		});
+		}
+	}
+
+	/// Determine for each card if it should be hidden. It keeps its place in the hand.
+	setHidden(handler: (card: Card) => boolean) {
+		for (let child of this.container.children) {
+			let card = cardDataMap.get(child as HTMLElement) as Card;
+			child.classList.toggle("Hidden", handler(card));
+		}
 	}
 
 	/// Toggle select mode. If a boolean is provided, set the mode instead.
