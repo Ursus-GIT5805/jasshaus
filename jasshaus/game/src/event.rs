@@ -73,7 +73,7 @@ impl Game {
 		if !self.can_announce(plr_id) {
 			return Err(GameError::NotOnTurn);
 		}
-		if !self.legal_announcement(pt, misere, joker_opt) {
+		if !self.is_legal_announcement(pt, misere, joker_opt) {
 			return Err(GameError::IllegalPlay);
 		}
 		Ok(())
@@ -116,14 +116,14 @@ impl Game {
 					player.shows = shows;
 				}
 			}
-			Event::HasMarriage(marriage_plr) => self.set_marriage(marriage_plr),
+			Event::HasMarriage(marriage_plr) => self.add_marriage_to_hand(marriage_plr),
 			Event::EverythingPlaytype(pt) => self.ruleset.set_active_playtype(pt),
 			Event::NewCards(hand) => self.players[plr_id].hand = hand,
 
 			Event::GameSetting(setting) => *self = Game::new(setting),
 			Event::StartGame(announce_player) => {
 				*self = Game::new(self.setting.clone());
-				self.announce_player = announce_player;
+				self.first_announcer = announce_player;
 				self.current_player = announce_player;
 			}
 			Event::GameState(game, hand, shows) => {

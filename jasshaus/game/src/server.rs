@@ -60,7 +60,7 @@ impl JassRoom {
 		let mut hands = vec![Cardset::default(); plrs];
 
 		// Some cards are left over if they can't be split evenly
-		let num_cards = self.game.cards_distributed();
+		let num_cards = self.game.num_dealt_cards();
 		for (i, card) in cards.into_iter().take(num_cards).enumerate() {
 			hands[i / cards_per_player].insert(card);
 		}
@@ -124,7 +124,7 @@ impl JassRoom {
 		}
 
 		let is_random = self.game.setting.announce == AnnounceRule::Random;
-		if is_random && !self.game.should_end() {
+		if is_random && !self.game.is_game_over() {
 			let event = self.get_random_announcement();
 			let plr_id = self.game.current_player;
 			self.announce(clients, event, plr_id).await;
@@ -132,7 +132,7 @@ impl JassRoom {
 	}
 
 	async fn play_card(&mut self, clients: &mut ClientHandler, card: Card, plr_id: PlayerID) {
-		if self.game.get_turn() == 0 {
+		if self.game.get_turn_index() == 0 {
 			self.send_show_points(clients, plr_id).await;
 		}
 
@@ -141,13 +141,16 @@ impl JassRoom {
 
 		// If the marriage ends the game, the clients must know who has it before the card
 		if let Some(marriage_plr) = self.game.player_with_played_marriage() {
-			if !had_marriage && self.game.should_end() {
+			if !had_marriage && self.game.is_game_over() {
 				clients.ev_send_to_all(HasMarriage(marriage_plr)).await;
 			}
 		}
 
 		// The clients need all shows before the card which ends the first turn
-		if self.game.get_turn() == 1 && self.game.fresh_turn() && self.game.setting.allow_shows {
+		if self.game.get_turn_index() == 1
+			&& self.game.has_turn_just_started()
+			&& self.game.setting.allow_shows
+		{
 			let players = self.game.players.iter();
 			let shows: Vec<Vec<Show>> = players.map(|plr| plr.shows.clone()).collect();
 			clients.ev_send_to_all(ShowList(shows)).await;
@@ -156,13 +159,13 @@ impl JassRoom {
 		clients.ev_send_to_all(PlayCard(card)).await;
 
 		let is_everything = self.game.ruleset.playtype == Playtype::Everything;
-		if is_everything && self.game.fresh_turn() && !self.game.round_ended() {
+		if is_everything && self.game.has_turn_just_started() && !self.game.is_round_over() {
 			let event = EverythingPlaytype(self.get_random_active_playtype());
 			self.broadcast(clients, event, plr_id).await;
 		}
 
-		if self.game.round_ended() && !self.game.should_end() {
-			self.game.update_round_results();
+		if self.game.is_round_over() && !self.game.is_game_over() {
+			self.game.finish_round();
 			self.deal_cards();
 			self.start_round(clients).await;
 		}
@@ -186,7 +189,7 @@ impl JassRoom {
 
 		if let Some(marriage_plr) = self.game.player_with_marriage() {
 			let team = self.game.players[marriage_plr].team_id;
-			if self.game.marriage_would_win(team) {
+			if self.game.would_marriage_win(team) {
 				clients.ev_send_to_all(HasMarriage(marriage_plr)).await;
 			}
 		}
@@ -220,12 +223,12 @@ impl ServerRoom<Event> for JassRoom {
 				.unwrap_or(&0)
 		};
 
-		self.game.announce_player = annplr;
-		self.game.current_player = self.game.announce_player;
+		self.game.first_announcer = annplr;
+		self.game.current_player = self.game.first_announcer;
 		self.starts += 1;
 
 		clients
-			.ev_send_to_all(StartGame(self.game.announce_player))
+			.ev_send_to_all(StartGame(self.game.first_announcer))
 			.await;
 		self.start_round(clients).await;
 		Ok(())
@@ -274,6 +277,6 @@ impl ServerRoom<Event> for JassRoom {
 		(1, n)
 	}
 	fn should_end(&self) -> bool {
-		self.game.should_end()
+		self.game.is_game_over()
 	}
 }

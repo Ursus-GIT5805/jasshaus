@@ -1,17 +1,29 @@
-pub mod card;
 pub mod client;
 pub mod event;
 pub mod preset;
-pub mod ruleset;
-#[cfg(feature = "server")]
-pub mod server;
-pub mod setting;
 // pub mod bot;
 
-use card::*;
-use mem_dbg::SizeFlags;
-use ruleset::*;
-use setting::*;
+macro_rules! use_mod {
+	($name:ident) => {
+		pub mod $name;
+		pub use $name::*;
+	};
+}
+
+use_mod!(card); // Cards
+use_mod!(show); // Show
+
+use_mod!(ruleset); // Rules of a round
+use_mod!(setting); // Setting of a Game
+
+use_mod!(player); // Definition of a player
+use_mod!(playtypeset); // used by team.rs
+use_mod!(team); // Definition of a team
+use_mod!(marriage);
+
+// Only include this if we want to compile the server
+#[cfg(feature = "server")]
+pub mod server;
 
 use serde::{Deserialize, Serialize};
 use tsify_next::Tsify;
@@ -43,200 +55,35 @@ pub enum Event {
 	Bid(i32),
 }
 
-#[derive(Tsify)]
-#[tsify(into_wasm_abi, from_wasm_abi)]
-#[derive(Clone, Copy, PartialEq, Eq, std::fmt::Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(debug_assertions, derive(mem_dbg::MemSize))]
-pub enum MarriageState {
-	#[default]
-	None,
-	PlayedOne(usize),
-	PlayedBoth(usize),
-}
-
-pub type PlayerID = usize;
-
-#[derive(Clone, PartialEq, Eq, std::fmt::Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(debug_assertions, derive(mem_dbg::MemSize))]
-#[wasm_bindgen]
-pub struct Player {
-	pub team_id: TeamID,
-	pub hand: Cardset,
-	#[wasm_bindgen(skip)]
-	pub shows: Vec<Show>,
-}
-
-impl Player {
-	pub fn get_best_show(&self, ruleset: &RuleSet) -> Option<&Show> {
-		let mut show = match self.shows.first() {
-			Some(s) => s,
-			None => return None,
-		};
-
-		for s in self.shows.iter() {
-			if ruleset.is_show_stronger(*show, *s) {
-				show = s;
-			}
-		}
-
-		Some(show)
-	}
-}
-
-/// A simple bitset containing playtypes
-#[derive(Clone, PartialEq, Eq, std::fmt::Debug, Default, Serialize, Deserialize)]
-// #[cfg_attr(debug_assertions, derive(mem_dbg::MemSize))]
-#[wasm_bindgen]
-pub struct PlaytypeSet {
-	list: u32,
-	list_misere: u32,
-	list_jokers: u8,
-}
-
-impl PlaytypeSet {
-	pub fn new() -> Self {
-		Self {
-			list: 0,
-			list_misere: 0,
-			list_jokers: 0,
-		}
-	}
-
-	pub fn set(&mut self, index: usize, misere: bool, val: bool) {
-		if misere {
-			if val {
-				self.list_misere |= 1 << index;
-			} else {
-				self.list_misere &= !(1 << index);
-			}
-		} else {
-			if val {
-				self.list |= 1 << index;
-			} else {
-				self.list &= !(1 << index);
-			}
-		}
-	}
-
-	pub fn insert(&mut self, pt: Playtype, misere: bool) {
-		let index = pt.get_id();
-
-		self.set(index, misere, true);
-	}
-
-	pub fn insert_joker(&mut self, index: usize) {
-		self.list_jokers |= 1 << index;
-	}
-
-	pub fn has_joker(&self, index: usize) -> bool {
-		(self.list_jokers >> index) & 1 == 1
-	}
-
-	pub fn has(&self, pt: Playtype, misere: bool) -> bool {
-		self.has_id(pt.get_id(), misere)
-	}
-
-	pub fn has_id(&self, id: usize, misere: bool) -> bool {
-		if misere {
-			(self.list_misere >> id) & 1 == 1
-		} else {
-			(self.list >> id) & 1 == 1
-		}
-	}
-
-	/// If one of pt1 or pt2 is in the set, insert both
-	pub fn link(&mut self, pt1: Playtype, pt2: Playtype, misere: bool) {
-		let has = self.has(pt1, misere) || self.has(pt2, misere);
-
-		if has {
-			self.insert(pt1, misere);
-			self.insert(pt2, misere);
-		}
-	}
-
-	pub fn link_misere(&mut self) {
-		self.list_misere |= self.list;
-		self.list |= self.list_misere;
-	}
-
-	pub fn clear(&mut self) {
-		self.list = 0;
-		self.list_misere = 0;
-		self.list_jokers = 0;
-	}
-}
-
-impl mem_dbg::MemSize for PlaytypeSet {
-	fn mem_size(&self, _flags: SizeFlags) -> usize {
-		4 + 4 + 1
-	}
-}
-
-pub type TeamID = usize;
-
-// #[tsify(into_wasm_abi, from_wasm_abi)]
-#[derive(Clone, PartialEq, Eq, std::fmt::Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(debug_assertions, derive(mem_dbg::MemSize))]
-#[wasm_bindgen]
-pub struct Team {
-	pub points: i32,
-	pub won_points: i32,
-	pub show_points: i32,
-	pub marriage_points: i32,
-	pub target: Option<i32>, // Used for Difference
-	pub won: Cardset,
-	announced: Option<Box<PlaytypeSet>>,
-}
-
-#[wasm_bindgen]
-impl Team {
-	pub fn gain_points(&self) -> i32 {
-		self.won_points + self.show_points + self.marriage_points
-	}
-
-	pub fn cur_points(&self) -> i32 {
-		self.points + self.gain_points()
-	}
-
-	pub fn clear_round_data(&mut self) {
-		self.won_points = 0;
-		self.show_points = 0;
-		self.marriage_points = 0;
-		self.target = None;
-		self.won.clear();
-	}
-}
-
 #[derive(Clone, PartialEq, Eq, std::fmt::Debug, Serialize, Deserialize)]
 #[wasm_bindgen(getter_with_clone)]
-#[cfg_attr(debug_assertions, derive(mem_dbg::MemSize))]
 pub struct Game {
 	// History
 	pub passed: usize,
 	pub cards_played: usize,
 	pub played_cards: Vec<Card>,
-	pub best_player: usize,
+	pub best_player: PlayerID,
 
 	pub turncolor: Option<u8>,
 	pub bestcard: Option<Card>,
 
 	pub marriage: MarriageState,
-	pub last_bid_player: Option<usize>,
+	pub last_bid_player: Option<PlayerID>,
 
 	pub players: Vec<Player>,
 	pub teams: Vec<Team>,
 
 	pub joker: Option<usize>,
 	pub ruleset: RuleSet,
-	pub announce_player: usize,
-	pub current_player: usize,
+	pub first_announcer: PlayerID,
+	pub current_player: PlayerID,
 
 	pub round: usize,
 
 	pub setting: Setting,
 }
 
-// #[wasm_bindgen]
+#[wasm_bindgen]
 impl Game {
 	#[wasm_bindgen(constructor)]
 	pub fn new(setting: Setting) -> Self {
@@ -270,12 +117,12 @@ impl Game {
 			last_bid_player: None,
 
 			players: plrs,
-			teams: teams,
+			teams,
 
 			joker: None,
 			ruleset: RuleSet::default(),
 
-			announce_player: 0,
+			first_announcer: 0,
 			current_player: 0,
 
 			passed: 0,
@@ -299,7 +146,7 @@ impl Game {
 	// Events ------
 
 	/// Update results from the current round
-	pub fn update_round_results(&mut self) {
+	pub fn finish_round(&mut self) {
 		match self.setting.point_eval {
 			PointEval::Add => {
 				for team in self.teams.iter_mut() {
@@ -353,8 +200,8 @@ impl Game {
 
 		// Rotate to the next player who must announce
 		self.round += 1;
-		self.update_announce_player();
-		self.current_player = self.announce_player;
+		self.update_first_announcer();
+		self.current_player = self.first_announcer;
 	}
 
 	pub fn start_new_round(&mut self, cards: Vec<Cardset>) {
@@ -380,7 +227,7 @@ impl Game {
 		self.marriage = MarriageState::None;
 	}
 
-	pub fn does_team_get_points(&self, team_id: usize) -> bool {
+	pub fn does_team_get_points(&self, team_id: TeamID) -> bool {
 		let announcing_team = self
 			.players
 			.get(self.get_announcing_player())
@@ -406,7 +253,7 @@ impl Game {
 	}
 
 	/// Play the marriage for th given player
-	pub fn play_marriage(&mut self, plr: usize) {
+	pub fn play_marriage(&mut self, plr: PlayerID) {
 		let team_id = self.players[plr].team_id;
 
 		self.marriage = MarriageState::PlayedBoth(plr);
@@ -414,7 +261,7 @@ impl Game {
 	}
 
 	/// Returns true if the given team would win with the marriage
-	pub fn marriage_would_win(&self, team_id: usize) -> bool {
+	pub fn would_marriage_win(&self, team_id: TeamID) -> bool {
 		match self.setting.end_condition {
 			EndCondition::Points(maxp) => {
 				maxp <= self.teams[team_id].cur_points() + self.get_marriage_gain(team_id)
@@ -424,7 +271,7 @@ impl Game {
 	}
 
 	/// Set a player to have the marriage
-	pub fn set_marriage(&mut self, plr: usize) {
+	pub fn add_marriage_to_hand(&mut self, plr: PlayerID) {
 		let trumpf = match self.ruleset.get_trumpf_color() {
 			Some(col) => col,
 			_ => return,
@@ -439,20 +286,20 @@ impl Game {
 	}
 
 	/// Determine and set the next announce_player
-	pub fn update_announce_player(&mut self) {
+	pub fn update_first_announcer(&mut self) {
 		for i in 1..self.players.len() {
-			let nplr = (self.announce_player + i) % self.players.len();
+			let nplr = (self.first_announcer + i) % self.players.len();
 			let team = self.players[nplr].team_id;
 
 			if self.can_team_announce(team) {
-				self.announce_player = nplr;
+				self.first_announcer = nplr;
 				break;
 			}
 		}
 	}
 
 	/// Returns the player who can still play the marriage
-	pub fn player_with_marriage(&self) -> Option<usize> {
+	pub fn player_with_marriage(&self) -> Option<PlayerID> {
 		let trumpf = match self.ruleset.get_trumpf_color() {
 			Some(col) => col,
 			None => return None,
@@ -479,7 +326,7 @@ impl Game {
 	}
 
 	/// Returns the player who played the marriage
-	pub fn player_with_played_marriage(&self) -> Option<usize> {
+	pub fn player_with_played_marriage(&self) -> Option<PlayerID> {
 		match self.marriage {
 			MarriageState::PlayedBoth(plr) => Some(plr),
 			_ => None,
@@ -487,7 +334,7 @@ impl Game {
 	}
 
 	/// Handles marriage
-	pub fn handle_marriage(&mut self) {
+	pub fn play_winning_marriage(&mut self) {
 		if !self.setting.allow_marriage {
 			return;
 		}
@@ -498,17 +345,17 @@ impl Game {
 		};
 
 		let team = self.players[plr].team_id;
-		if self.marriage_would_win(team) {
+		if self.would_marriage_win(team) {
 			self.play_marriage(plr);
 		}
 	}
 
 	/// Returns the player with the best show
-	pub fn get_plr_with_best_show(&self) -> Option<usize> {
+	pub fn get_player_with_best_show(&self) -> Option<PlayerID> {
 		let mut bestshow: Option<Show> = None;
 		let mut plr_id = 0;
 
-		let start_player = self.get_startplayer();
+		let start_player = self.get_round_starter();
 		for i in 0..self.players.len() {
 			// Begin with the player that began the first turn, since they win if the shows are equal
 			let idx = (start_player + i) % self.players.len();
@@ -536,12 +383,12 @@ impl Game {
 	}
 
 	/// Determines the best show and gives point to the respective team
-	pub fn handle_shows(&mut self) {
-		if self.get_turn() > 1 {
+	pub fn add_show_points(&mut self) {
+		if self.get_turn_index() > 1 {
 			return;
 		}
 
-		let team_id = match self.get_plr_with_best_show() {
+		let team_id = match self.get_player_with_best_show() {
 			Some(plr) => self.players[plr].team_id,
 			None => return,
 		};
@@ -582,7 +429,7 @@ impl Game {
 	}
 
 	// Handle events at the end of a round
-	fn end_round(&mut self) {
+	fn add_final_points(&mut self) {
 		// The team which won the last turn
 		let last_team = self.players[self.current_player].team_id;
 		self.add_points(last_team, self.setting.last_points);
@@ -601,7 +448,7 @@ impl Game {
 		}
 
 		// When this team won ALL cards: Extra points!
-		if self.teams[last_team].won.len() == self.cards_distributed() {
+		if self.teams[last_team].won.len() == self.num_dealt_cards() {
 			self.add_points(last_team, self.setting.match_points);
 		}
 	}
@@ -627,9 +474,9 @@ impl Game {
 			}
 			match rule {
 				PointRule::Play => self.add_points(best_team, points),
-				PointRule::Show => self.handle_shows(),
-				PointRule::Marriage => self.handle_marriage(),
-				PointRule::TableShow => self.handle_table_show(),
+				PointRule::Show => self.add_show_points(),
+				PointRule::Marriage => self.play_winning_marriage(),
+				PointRule::TableShow => self.add_table_show_points(),
 			}
 		}
 
@@ -638,10 +485,10 @@ impl Game {
 		self.turncolor = None;
 
 		if !self.is_goal_reached() {
-			if self.round_ended() {
-				self.end_round();
+			if self.is_round_over() {
+				self.add_final_points();
 			} else {
-				self.update_ruletype();
+				self.update_active_ruletype();
 			}
 		}
 	}
@@ -677,7 +524,7 @@ impl Game {
 		self.ruleset.active = Playtype::Color(trumpf);
 	}
 
-	fn handle_table_show(&mut self) {
+	fn add_table_show_points(&mut self) {
 		if !self.setting.allow_table_shows {
 			return;
 		}
@@ -761,7 +608,7 @@ impl Game {
 		if self.cards_played % self.players.len() == 0 {
 			// All players played!
 			self.end_turn();
-		} else if self.should_end() {
+		} else if self.is_game_over() {
 			// self.end_game();
 		} else {
 			// Increment to next player
@@ -769,52 +616,52 @@ impl Game {
 		}
 	}
 
-	pub fn play_show(&mut self, show: Show, plr_id: usize) {
+	pub fn play_show(&mut self, show: Show, plr_id: PlayerID) {
 		if self.setting.allow_shows {
 			self.players[plr_id].shows.push(show);
 		}
 	}
 
 	/// Updates the current active playtype (such as slalom)
-	pub fn update_ruletype(&mut self) {
+	pub fn update_active_ruletype(&mut self) {
 		self.ruleset.active = match self.ruleset.playtype {
 			Playtype::SlalomUpdown => {
-				if self.get_turn() & 1 == 0 {
+				if self.get_turn_index() & 1 == 0 {
 					Playtype::Updown
 				} else {
 					Playtype::Downup
 				}
 			}
 			Playtype::SlalomDownup => {
-				if self.get_turn() & 1 == 0 {
+				if self.get_turn_index() & 1 == 0 {
 					Playtype::Downup
 				} else {
 					Playtype::Updown
 				}
 			}
 			Playtype::Guschti => {
-				if self.get_turn() < 4 {
+				if self.get_turn_index() < 4 {
 					Playtype::Updown
 				} else {
 					Playtype::Downup
 				}
 			}
 			Playtype::Mary => {
-				if self.get_turn() < 4 {
+				if self.get_turn_index() < 4 {
 					Playtype::Downup
 				} else {
 					Playtype::Updown
 				}
 			}
 			Playtype::BigSlalomUpdown => {
-				if (self.get_turn() / 3) & 1 == 1 {
+				if (self.get_turn_index() / 3) & 1 == 1 {
 					Playtype::Downup
 				} else {
 					Playtype::Updown
 				}
 			}
 			Playtype::BigSlalomDownup => {
-				if (self.get_turn() / 3) & 1 == 1 {
+				if (self.get_turn_index() / 3) & 1 == 1 {
 					Playtype::Updown
 				} else {
 					Playtype::Downup
@@ -832,18 +679,18 @@ impl Game {
 			self.passed += 1;
 			self.current_player = self.get_announcing_player();
 
-			if self.can_team_announce(self.current_team()) {
+			if self.can_team_announce(self.get_team_of_active_player()) {
 				break;
 			}
 		}
 	}
 
 	fn internal_announce(&mut self, pt: Playtype, misere: bool, joker: Option<usize>) {
-		let ann_team = self.current_team();
+		let ann_team = self.get_team_of_active_player();
 
 		// Update which playtypes were announced
 		self.ruleset = RuleSet::new(pt, misere);
-		self.current_player = self.get_startplayer();
+		self.current_player = self.get_round_starter();
 
 		if let Some(set) = self.teams[ann_team].announced.as_mut() {
 			match joker {
@@ -881,11 +728,11 @@ impl Game {
 		if let Playtype::Molotow = pt {
 			self.ruleset.active = Playtype::Updown;
 		}
-		self.update_ruletype();
+		self.update_active_ruletype();
 
 		// Start biding if necessary
 		if self.setting.must_bid() {
-			let plr = self.get_startplayer();
+			let plr = self.get_round_starter();
 			self.last_bid_player = Some(plr);
 		}
 	}
@@ -898,7 +745,7 @@ impl Game {
 		self.internal_announce(pt, misere, Some(joker));
 	}
 
-	fn get_next_bid_player(&self) -> usize {
+	fn get_next_bidder_in_team(&self) -> PlayerID {
 		let team = self.players[self.current_player].team_id;
 		let plrs = self.get_players_of_team(team);
 
@@ -915,7 +762,7 @@ impl Game {
 		let team = self.players[self.current_player].team_id;
 		let next_team = (team + 1) % self.teams.len();
 
-		let start_player = self.get_startplayer();
+		let start_player = self.get_round_starter();
 
 		let mod_class = self.players.len();
 		let mod_sub = mod_class - start_player;
@@ -949,7 +796,7 @@ impl Game {
 
 		let team = self.players[self.current_player].team_id;
 		let is_same = self.teams[team].target == Some(bid);
-		let next = self.get_next_bid_player();
+		let next = self.get_next_bidder_in_team();
 
 		if !is_same {
 			self.last_bid_player = Some(self.current_player);
@@ -967,7 +814,7 @@ impl Game {
 	}
 
 	/// Returns whether the given announcement is legal
-	pub fn legal_announcement(&self, pt: Playtype, misere: bool, joker: Option<usize>) -> bool {
+	pub fn is_legal_announcement(&self, pt: Playtype, misere: bool, joker: Option<usize>) -> bool {
 		if !self.setting.allow_misere && misere {
 			return false;
 		}
@@ -987,9 +834,9 @@ impl Game {
 				}
 
 				if let Some(index) = joker {
-					self.joker_legal(index)
+					self.is_legal_joker(index)
 				} else {
-					let team = self.current_team();
+					let team = self.get_team_of_active_player();
 					let has_announced_before = self.teams[team]
 						.announced
 						.as_ref()
@@ -1008,12 +855,12 @@ impl Game {
 		self.ruleset.playtype != Playtype::None
 	}
 
-	pub fn is_biding(&self) -> bool {
+	pub fn is_bidding(&self) -> bool {
 		self.last_bid_player.is_some()
 	}
 
 	pub fn is_playing(&self) -> bool {
-		self.is_announced() && !self.is_biding()
+		self.is_announced() && !self.is_bidding()
 	}
 
 	/// Returns the number of currently played cards in the turn
@@ -1022,7 +869,7 @@ impl Game {
 	}
 
 	/// Get the current turn count
-	pub fn get_turn(&self) -> usize {
+	pub fn get_turn_index(&self) -> usize {
 		self.cards_played / self.players.len()
 	}
 
@@ -1043,7 +890,7 @@ impl Game {
 	}
 
 	/// Add points to a given team, automatically handling misere and multiplicator
-	fn add_points(&mut self, team_id: usize, points: i32) {
+	fn add_points(&mut self, team_id: TeamID, points: i32) {
 		let real_team_id = if self.ruleset.misere {
 			(team_id + 1) % self.teams.len()
 		} else {
@@ -1056,14 +903,14 @@ impl Game {
 	}
 
 	/// Returns whether the given joker_id can be used by the current team
-	pub fn joker_legal(&self, joker: usize) -> bool {
+	pub fn is_legal_joker(&self, joker: usize) -> bool {
 		match self.setting.announce {
 			AnnounceRule::Onetime { ref jokers, .. } => {
 				if jokers.len() <= joker {
 					return false;
 				}
 
-				let used = self.teams[self.current_team()]
+				let used = self.teams[self.get_team_of_active_player()]
 					.announced
 					.as_ref()
 					.map(|ann| ann.has_joker(joker))
@@ -1076,17 +923,17 @@ impl Game {
 	}
 
 	/// Returns the number of cards that got distributed
-	pub fn cards_distributed(&self) -> usize {
+	pub fn num_dealt_cards(&self) -> usize {
 		NUM_CARDS - (NUM_CARDS % self.players.len())
 	}
 
 	/// Returns true if the round ended
-	pub fn round_ended(&self) -> bool {
-		self.cards_played == self.cards_distributed()
+	pub fn is_round_over(&self) -> bool {
+		self.cards_played == self.num_dealt_cards()
 	}
 
 	/// Returns true if a turn just started
-	pub fn fresh_turn(&self) -> bool {
+	pub fn has_turn_just_started(&self) -> bool {
 		self.turncolor.is_none()
 	}
 
@@ -1103,8 +950,8 @@ impl Game {
 	}
 
 	/// Returns true if the game should end now
-	pub fn should_end(&self) -> bool {
-		let is_last_round_over = self.round_ended() && !self.can_someone_announce();
+	pub fn is_game_over(&self) -> bool {
+		let is_last_round_over = self.is_round_over() && !self.can_someone_announce();
 		self.is_goal_reached() || is_last_round_over
 	}
 
@@ -1160,23 +1007,23 @@ impl Game {
 		next.is_some()
 	}
 
-	/// The beginplayer is the player who began the current turn
-	pub fn get_beginplayer(&self) -> usize {
+	/// Get the player who began the current turn
+	pub fn get_turn_starter(&self) -> PlayerID {
 		(self.current_player + self.players.len() - self.num_played_cards()) % self.players.len()
 	}
 
-	/// The startplayer is the player who started the turn the first turn
-	pub fn get_startplayer(&self) -> usize {
+	/// Get the player who started the very first turn
+	pub fn get_round_starter(&self) -> PlayerID {
 		let id = self.ruleset.playtype.get_id();
 		if self.setting.playtype[id].passed_player_begins {
 			return self.get_announcing_player();
 		}
 
-		self.announce_player
+		self.first_announcer
 	}
 
 	/// Returns the player_id in the given team_id
-	pub fn get_players_of_team(&self, team_id: usize) -> Vec<usize> {
+	pub fn get_players_of_team(&self, team_id: TeamID) -> Vec<PlayerID> {
 		self.players
 			.iter()
 			.enumerate()
@@ -1192,18 +1039,18 @@ impl Game {
 
 	/// The player who should announce now/or has announced.
 	/// It takes passing into account!
-	pub fn get_announcing_player(&self) -> usize {
+	pub fn get_announcing_player(&self) -> PlayerID {
 		if self.setting.pass_to_same_team {
-			let team = self.players[self.announce_player].team_id;
+			let team = self.players[self.first_announcer].team_id;
 			let plrs = self.get_players_of_team(team);
 			let pos = plrs
 				.iter()
-				.position(|&plr| plr == self.announce_player)
+				.position(|&plr| plr == self.first_announcer)
 				.unwrap_or(0);
 
 			plrs[(pos + self.passed) % plrs.len()]
 		} else {
-			(self.announce_player + self.passed) % self.players.len()
+			(self.first_announcer + self.passed) % self.players.len()
 		}
 	}
 
@@ -1260,7 +1107,7 @@ impl Game {
 	}
 
 	/// Returns true when the given card would beat the current best card
-	pub fn would_card_beat(&self, card: Card) -> bool {
+	pub fn would_be_best_card(&self, card: Card) -> bool {
 		let bcrd = match self.bestcard {
 			Some(c) => c,
 			None => return true,
@@ -1277,18 +1124,18 @@ impl Game {
 	}
 
 	/// Returns true when the given player can show
-	pub fn can_show(&self, player_id: usize) -> bool {
+	pub fn can_show(&self, player_id: PlayerID) -> bool {
 		let is_on_turn = self.current_player == player_id && self.is_playing();
-		self.setting.allow_shows && is_on_turn && self.get_turn() == 0
+		self.setting.allow_shows && is_on_turn && self.get_turn_index() == 0
 	}
 
 	/// Returns true when the given player can bid
-	pub fn can_bid(&self, player_id: usize) -> bool {
-		self.is_biding() && self.current_player == player_id
+	pub fn can_bid(&self, player_id: PlayerID) -> bool {
+		self.is_bidding() && self.current_player == player_id
 	}
 
 	/// Return whether the given player can pass
-	pub fn can_pass(&self, player_id: usize) -> bool {
+	pub fn can_pass(&self, player_id: PlayerID) -> bool {
 		if !self.setting.allow_pass {
 			return false;
 		}
@@ -1313,27 +1160,23 @@ impl Game {
 	}
 
 	/// Returns true when the given player can announce
-	pub fn can_announce(&self, player_id: usize) -> bool {
+	pub fn can_announce(&self, player_id: PlayerID) -> bool {
 		!self.is_announced() && self.get_announcing_player() == player_id
 	}
 
 	/// Returns the team of the currently active player
-	pub fn current_team(&self) -> TeamID {
+	pub fn get_team_of_active_player(&self) -> TeamID {
+		// no check as current_player should be bounded
 		self.players[self.current_player].team_id
 	}
 
 	/// Returns the currently best team
 	pub fn get_winner_team(&self) -> TeamID {
-		self.teams
-			.iter()
-			.enumerate()
-			.max_by_key(|(_idx, &ref val)| val.points)
-			.map(|(idx, _val)| idx)
-			.expect("This should not happen...")
+		self.rank_teams()[0]
 	}
 
 	/// Rank the teams from best to worst, starting with the best
-	pub fn rank_teams(&self) -> Vec<usize> {
+	pub fn rank_teams(&self) -> Vec<TeamID> {
 		let mut v: Vec<_> = self
 			.teams
 			.iter()
@@ -1349,7 +1192,7 @@ impl Game {
 		v.iter().map(|(_, i)| *i).collect()
 	}
 
-	/// Clone the game state, but only with publicly available values
+	/// Clone the game state, but only with publicly known values
 	pub fn public_clone(&self) -> Self {
 		let mut out = self.clone();
 

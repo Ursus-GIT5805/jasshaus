@@ -314,10 +314,10 @@ impl GameClient {
 impl GameClient {
 	fn handle_card(&mut self, card: Card) -> Vec<Effect> {
 		let plr_id = self.game.current_player;
-		let is_best = self.game.would_card_beat(card);
+		let is_best = self.game.would_be_best_card(card);
 		let had_marriage = self.game.player_with_played_marriage().is_some();
 
-		if self.game.fresh_turn() {
+		if self.game.has_turn_just_started() {
 			self.trick.clear();
 		}
 		if is_best {
@@ -348,7 +348,7 @@ impl GameClient {
 			}
 		}
 
-		if self.game.should_end() || self.game.round_ended() {
+		if self.game.is_game_over() || self.game.is_round_over() {
 			self.finish_round();
 			effects.push(Effect::RoundEnded);
 		}
@@ -358,25 +358,25 @@ impl GameClient {
 
 	/// After joining, the game could've already ended
 	fn check_already_over(&mut self) {
-		if self.status != Status::Running || !self.game.should_end() {
+		if self.status != Status::Running || !self.game.is_game_over() {
 			return;
 		}
 
 		// The server doesn't add the points of an unfinished round
 		if self.game.cards_played > 0 {
-			self.game.update_round_results();
+			self.game.finish_round();
 		}
 		self.status = Status::Over;
 	}
 
 	fn finish_round(&mut self) {
 		let finished_game = self.game.clone();
-		self.game.update_round_results();
+		self.game.finish_round();
 
 		let summary = get_summary(&finished_game, &self.game);
 
 		// Must be checked before the new round resets the played cards
-		if self.game.should_end() {
+		if self.game.is_game_over() {
 			self.status = Status::Over;
 		}
 		self.game.start_new_round(vec![]);
@@ -424,7 +424,7 @@ impl GameClient {
 
 	/// Points of the table shows, if the trick was just completed
 	fn get_table_show_points(&self) -> i32 {
-		if !self.game.setting.allow_table_shows || !self.game.fresh_turn() {
+		if !self.game.setting.allow_table_shows || !self.game.has_turn_just_started() {
 			return 0;
 		}
 
@@ -439,7 +439,7 @@ impl GameClient {
 
 	/// Rebuild the trick from the game, needed after (re)connecting
 	fn get_current_trick(&self) -> Vec<TrickCard> {
-		let begin_player = self.game.get_beginplayer();
+		let begin_player = self.game.get_turn_starter();
 		let num_players = self.game.players.len();
 
 		self.game
@@ -481,7 +481,7 @@ impl GameClient {
 			Status::Waiting => Phase::Waiting,
 			Status::Over => Phase::GameOver,
 			Status::Running if !self.game.is_announced() => Phase::Announce,
-			Status::Running if self.game.is_biding() => Phase::Bid,
+			Status::Running if self.game.is_bidding() => Phase::Bid,
 			Status::Running => Phase::Play,
 		}
 	}
@@ -563,8 +563,8 @@ fn get_playtypes(game: &Game) -> Vec<PlaytypeOption> {
 			Some(PlaytypeOption {
 				playtype,
 				multiplier: setting.multiplier,
-				is_legal: game.legal_announcement(playtype, false, None),
-				is_misere_legal: game.legal_announcement(playtype, true, None),
+				is_legal: game.is_legal_announcement(playtype, false, None),
+				is_misere_legal: game.is_legal_announcement(playtype, true, None),
 			})
 		})
 		.collect()
@@ -580,7 +580,7 @@ fn get_jokers(game: &Game) -> Vec<JokerOption> {
 		.enumerate()
 		.map(|(id, joker)| JokerOption {
 			multiplier: joker.multiplier,
-			is_legal: game.joker_legal(id),
+			is_legal: game.is_legal_joker(id),
 		})
 		.collect()
 }
@@ -639,8 +639,8 @@ fn get_point_entries(game: &Game, team_id: TeamID) -> Vec<PointEntry> {
 		return vec![];
 	}
 
-	let last_team = game.current_team();
-	let has_match = game.teams[last_team].won.len() == game.cards_distributed();
+	let last_team = game.get_team_of_active_player();
+	let has_match = game.teams[last_team].won.len() == game.num_dealt_cards();
 
 	// On misere, the next team gets the points
 	let receiving_team = (last_team + game.ruleset.misere as usize) % game.teams.len();
