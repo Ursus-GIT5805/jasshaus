@@ -106,7 +106,7 @@ macro_rules! register_tricks {
 	};
 }
 
-// Also defines TrickKind
+// Macro defines TrickKind!
 register_tricks! {
 	single::Single,
 	double::Double,

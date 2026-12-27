@@ -20,7 +20,7 @@
 		<div class="Hand" id="cards"></div>
 
 		<div id="points" class="Board">
-			<b><u id="goal"></u></b>
+			<b><u><a id="goal"></a> (<a text="room_id"></a>)</u></b>
 			<div id="teampoints"></div>
 		</div>
 
@@ -65,13 +65,17 @@
 		  <a href="index.html"><div class="Button Important">Leave Room</div></a>
         </div>
 
+		<!-- Overlay effects -->
+
+		<img class="CenterXY" id="explosion" src="/img/boom.png"/>
+
 		<!-- Rest -->
 
 		<div id="botrightbuttons"></div>
 		<div id="botleftbuttons"></div>
 
 		<div id="settingsWindow" class="Board Window">
-		  <h1>Room Code: <a text="room_id"></a></h1>
+			<h1>Room Code: <a text="room_id"></a></h1>
 		  <div id="settings"></div>
 		  <div style="display: flex; flex-wrap: wrap; justify-content: center;">
 			<div class="Button" id="closeSettings">Close</div>

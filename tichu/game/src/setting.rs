@@ -5,7 +5,10 @@ use wasm_bindgen::prelude::*;
 use htmlform::*;
 use htmlform_macros::*;
 
-use crate::{card::NUM_CARDS, preset::setting_classic};
+use crate::{
+	card::NUM_CARDS,
+	preset::{setting_classic, setting_no_exchange},
+};
 
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
@@ -20,7 +23,6 @@ pub enum EndCondition {
 pub struct Setting {
 	// Number of players in the game
 	#[Form("#name": "Number of players")]
-	#[Form("#desc": "Only 4 players are supported")]
 	pub num_players: usize,
 
 	// How does the game end?
@@ -57,19 +59,19 @@ pub struct Setting {
 pub const CARDS_PER_PLAYER: usize = 14;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
-pub enum LegalityError {
+pub enum SettingError {
 	WrongNumberOfPlayers,
 	TooManyGTCards,
 }
 
 impl Setting {
-	pub fn is_legal(&self) -> Result<(), LegalityError> {
-		// All cards must be dealt, otherwise the points are wrong (see `Game::end_round`)
+	pub fn is_legal(&self) -> Result<(), SettingError> {
 		if self.num_players != NUM_CARDS / CARDS_PER_PLAYER {
-			return Err(LegalityError::WrongNumberOfPlayers);
+			return Err(SettingError::WrongNumberOfPlayers);
 		}
+
 		if CARDS_PER_PLAYER < self.num_cards_gt {
-			return Err(LegalityError::TooManyGTCards);
+			return Err(SettingError::TooManyGTCards);
 		}
 
 		Ok(())

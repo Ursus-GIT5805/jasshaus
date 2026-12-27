@@ -38,6 +38,9 @@ pub struct ReceivedCard {
 pub enum Effect {
 	/// The interface must be set up again
 	SettingChanged,
+	/// Someone played a bomb
+	Bomb,
+	Dog,
 	Announced {
 		plr_id: usize,
 		tichu: TichuState,
@@ -251,6 +254,9 @@ impl GameClient {
 				plr_id: *plr_id,
 				number: *number,
 			},
+			// A bomb never contains the One, so there's no wish
+			Event::Play(trick, ..) if trick.is_bomb() => Effect::Bomb,
+			Event::Play(trick, ..) if trick.kind == TrickKind::Dog => Effect::Dog,
 			Event::Announce(tichu, plr_id) => Effect::Announced {
 				plr_id: *plr_id,
 				tichu: *tichu,

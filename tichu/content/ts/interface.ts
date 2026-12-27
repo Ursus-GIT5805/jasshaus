@@ -22,6 +22,9 @@ const trickWindow = getEle("trickWindow");
 const wishWindow = getEle("wishWindow");
 const infoWindow = getEle("infoWindow");
 
+/// How long the explosion is displayed in ms, it fades out in the second half
+const EXPLOSION_DURATION = 2000;
+
 const TICHU_NAMES: Record<TichuState, string> = {
 	None: "",
 	Tichu: "Tichu",
@@ -283,7 +286,12 @@ export class UI {
 		// Those are handled by Main
 		if (effect === "SettingChanged" || effect === "RoundEnded") return;
 
-		if ("Announced" in effect) {
+		if (effect === "Bomb") {
+			getEle("explosion").animate({ opacity: [1, 1, 0] }, EXPLOSION_DURATION);
+			this.playSound("/sound/boom.mp3");
+		} else if (effect === "Dog") {
+			this.playSound("/sound/bark.ogg");
+		} else if ("Announced" in effect) {
 			const { plr_id, tichu } = effect.Announced;
 			this.message(TICHU_NAMES[tichu], plr_id);
 		} else if ("Wished" in effect) {
@@ -400,20 +408,13 @@ export class UI {
 				Disabled: must_give_away && is_teammate,
 			};
 
-			const tichu_text: Record<TichuState, string> = {
-				None: "",
-				Tichu: "Tichu",
-				GrandTichu: "Grand Tichu",
-			};
-
-
 			for (const [name, state] of Object.entries(classes)) {
 				this.players.toggleClass(name, id, state);
 			}
 
 			setTextOf(`num_cards${id}`, `${plr.num_cards}`);
 			setTextOf(`pass_info${id}`, plr.has_passed ? "Passed" : "");
-			setTextOf(`tichu_info${id}`, tichu_text[plr.tichu]);
+			setTextOf(`tichu_info${id}`, TICHU_NAMES[plr.tichu]);
 		});
 
 		this.players.setCurrent(current_player_opt ?? undefined);
@@ -472,12 +473,16 @@ export class UI {
 		setTextOf(`short_player${player_id}`, name.substring(0, 3) || "???");
 	}
 
-	displayInfo(
-		text: string,
-		timeout: number | undefined = undefined
-	) {
+	displayInfo(text: string) {
 		infoWindow.textContent = text;
+		setVisible(infoWindow, true)
+	}
 
-		if (timeout !== undefined) setTimeout(() => setVisible(infoWindow, false));
+	playSound(path: string) {
+		const audioElement = new Audio(path);
+
+		audioElement.play()
+			.catch((error) => console.error('Playback failed:', error));
+
 	}
 }
