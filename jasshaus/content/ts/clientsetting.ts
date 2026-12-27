@@ -79,6 +79,13 @@ export function get_client_settings(lang: Lang = "en"): any {
 	return get_stored_client_settings() || extractDefault(client_settings_formdata(lang));
 }
 
+/// Get the stored settings, everything that's missing has its default value
+export function load_client_setting(): ClientSetting {
+	let data = get_client_settings();
+	let setting = new ClientSetting(data["name"]);
+	return Object.assign(setting, data);
+}
+
 export function save_client_setting(data: any) {
 	localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(data));
 }

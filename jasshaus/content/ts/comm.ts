@@ -101,6 +101,7 @@ export class PeerHandler<Data> {
 	}
 
 	onclientleave(client_id: ClientID) {
+		this.clients.get(client_id)?.rtc?.pc.close();
 		this.delete(client_id);
 	}
 

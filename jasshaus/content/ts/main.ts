@@ -1,7 +1,7 @@
 import { Main } from "./game.js";
 import { determine_ws_url, DEV_MODE, ROOM_ID, getEle } from "./utility.js";
 import { set_card_skin } from "./jass.js";
-import { ClientSetting, get_client_settings } from "./clientsetting.js";
+import { load_client_setting } from "./clientsetting.js";
 import {
 	get_jass_settings,
 	get_setting_form,
@@ -51,10 +51,7 @@ function setupSettings() {
 window.onload = async () => {
 	await init();
 
-	let client_setting = get_client_settings();
-	let name = client_setting["name"];
-
-	let setting = new ClientSetting(name);
+	let setting = load_client_setting();
 	let main = new Main(WS_URL, setting);
 
 	try {

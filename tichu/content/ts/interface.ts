@@ -157,7 +157,7 @@ export class UI {
 		const eles = this.view.players.map((_, id) => {
 			const ele = createEle("div");
 			ele.innerHTML = `
-				<span text="short_player${id}">???</span>
+				<span text="player${id}">???</span>
 				<span> (Cards: <span text="num_cards${id}">0</span>)</span>
 				<span class="HideOnEmptySpan"> [<span text="tichu_info${id}"></span>]</span>
 			`;

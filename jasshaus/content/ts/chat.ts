@@ -131,13 +131,15 @@ export class CommHandler extends PeerHandler<CommClientData> {
 	// ---
 
 	addAudio(client_id: ClientID) {
-		let rtc = this.clients.get(client_id)?.rtc;
+		let client = this.clients.get(client_id);
+		let rtc = client?.rtc;
 
 		if (!this.chat || !rtc) return;
 
 		let audio = document.createElement("audio");
 		audio.srcObject = rtc.stream;
 		audio.autoplay = true;
+		audio.muted = client?.data?.muted ?? false;
 		audio.volume = 0.5;
 
 		let vol = document.createElement("input") as HTMLInputElement;
@@ -209,6 +211,10 @@ export class CommHandler extends PeerHandler<CommClientData> {
 
 				let mute = box.checked;
 				if (client.data) client.data.muted = mute;
+
+				// It only exists if the voice chat is connected
+				let audio = entry.querySelector("audio");
+				if (audio) audio.muted = mute;
 
 				let mut = ["unmuted", "muted"][+mute];
 				let msg = `You have ${mut} ${client.name}`;
