@@ -44,7 +44,7 @@ export function trick_name(trick: Trick): string {
 }
 
 export function number_name(num: number): string {
-	const names = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Boy", "Queen", "King", "Ace"];
+	const names = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King", "Ace"];
 
 	return names[num];
 }

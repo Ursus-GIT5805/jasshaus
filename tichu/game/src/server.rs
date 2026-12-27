@@ -104,14 +104,15 @@ impl TichuRoom {
 		self.start_playing(clients).await;
 	}
 
-	async fn decide_gt(&mut self, clients: &mut ClientHandler, announce: bool, plr_id: PlayerID) {
+	/// Give the player the remaining cards and tell everyone what they called
+	async fn get_cards(&mut self, clients: &mut ClientHandler, plr_id: PlayerID) {
 		let num_cards = self.game.cards_per_player() - self.game.setting.num_cards_gt;
 		let cards = self.draw_cards(num_cards);
 
 		self.game.handle_event(AddCards(cards.clone()), plr_id);
 		clients.ev_send_to(plr_id, AddCards(cards)).await;
 
-		let event = DecideGrandTichu(announce, plr_id);
+		let event = GetCards(plr_id);
 		self.broadcast(clients, event, plr_id).await;
 
 		if !self.game.should_start_exchange() {
@@ -183,7 +184,7 @@ impl ServerRoom<Event> for TichuRoom {
 			}
 
 			ExchangeCards(cards) => self.exchange(clients, cards, plr_id).await,
-			DecideGrandTichu(announce, _) => self.decide_gt(clients, announce, plr_id).await,
+			GetCards(_) => self.get_cards(clients, plr_id).await,
 			_ => {}
 		}
 

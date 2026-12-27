@@ -28,7 +28,8 @@ pub enum Event {
 	Announce(TichuState, usize),
 	ExchangeCards(Vec<Card>),
 	GiveAway(usize),
-	DecideGrandTichu(bool, usize),
+	/// Call Grand Tichu, Tichu or nothing, and get the remaining cards
+	GetCards(usize),
 
 	// Server -> Client only
 	AddCards(Cardset),
@@ -99,6 +100,10 @@ impl Player {
 			tichu: TichuState::None,
 			has_exchanged: false,
 		}
+	}
+
+	pub fn has_announced(&self) -> bool {
+		self.tichu != TichuState::None
 	}
 
 	pub fn clear_round_data(&mut self) {
@@ -207,7 +212,7 @@ impl Game {
 		self.phase = Phase::Exchange;
 	}
 
-	/// Returns true when it's time to start exchanging, i.e. everyone decided on Grand Tichu
+	/// Returns true when it's time to start exchanging, i.e. everyone got the remaining cards
 	pub fn should_start_exchange(&self) -> bool {
 		self.phase == Phase::Distributing && self.players.iter().all(|plr| plr.finished())
 	}
@@ -224,7 +229,7 @@ impl Game {
 		}
 
 		// Give won cards of unfinished players to the player that finished first
-		if let Some(first_plr) = self.get_first_finished_player() {
+		if let Some(first_plr) = self.first_finished {
 			let mut gain = Cardset::new();
 
 			let unfinished = self.players.iter_mut().filter(|plr| !plr.finished());
@@ -452,14 +457,11 @@ impl Game {
 		plr.cards.merge(&Cardset::from(cards));
 	}
 
-	/// The player decided on Grand Tichu and gets the remaining cards
-	pub fn decide_grand_tichu(&mut self, announce: bool, plr_id: usize) {
+	/// The player calls Grand Tichu, Tichu or nothing, and gets the remaining cards
+	/// This will not check if it's a legal move!
+	pub fn get_cards(&mut self, plr_id: usize) {
 		self.players[plr_id].finished = true;
 		self.players[plr_id].num_cards = self.cards_per_player();
-
-		if announce {
-			self.announce(TichuState::GrandTichu, plr_id);
-		}
 	}
 
 	/// Announce a Tichu (GT or normal)
@@ -589,19 +591,58 @@ impl Game {
 		is_complete && plr.cards.contains_set(set)
 	}
 
-	/// Checks whether the given player can announce Tichu
-	pub fn can_announce(&self, plr_id: usize) -> bool {
-		let p = &self.players[plr_id];
-		self.phase == Phase::Playing
-			&& p.tichu == TichuState::None
-			&& p.num_cards == self.cards_per_player()
+	pub fn has_announced(&self, plr_id: usize) -> bool {
+		self.players
+			.get(plr_id)
+			.map(Player::has_announced)
+			.unwrap_or(false)
 	}
 
-	/// Checks whether the given player can announce grand tichu
-	pub fn can_announce_gt(&self, plr_id: usize) -> bool {
-		self.phase == Phase::Distributing
-			&& !self.players[plr_id].finished()
-			&& self.players[plr_id].num_cards == self.setting.num_cards_gt
+	/// Checks whether the given player can announce Tichu
+	pub fn can_announce_tichu(&self, plr_id: usize) -> bool {
+		let num_cards = self.players.get(plr_id).map(|p| p.num_cards).unwrap_or(0);
+		let has_announced = self.has_announced(plr_id);
+
+		let phase_condition = match self.phase {
+			Phase::Distributing => true,
+			Phase::Playing => num_cards == self.cards_per_player(),
+			_ => false,
+		};
+
+		!has_announced && phase_condition
+	}
+
+	/// Checks whether the given player can announce Grand Tichu
+	pub fn can_announce_grand_tichu(&self, plr_id: usize) -> bool {
+		let num_cards = self.players.get(plr_id).map(|p| p.num_cards).unwrap_or(0);
+		let has_announced = self.has_announced(plr_id);
+
+		let phase_condition = match self.phase {
+			Phase::Distributing => num_cards == self.setting.num_cards_gt,
+			_ => false,
+		};
+
+		!has_announced && phase_condition
+	}
+
+	/// Checks whether the given player can announce the given state
+	pub fn can_announce(&self, state: TichuState, plr_id: usize) -> bool {
+		match state {
+			TichuState::Tichu => self.can_announce_tichu(plr_id),
+			TichuState::GrandTichu => self.can_announce_grand_tichu(plr_id),
+			_ => false,
+		}
+	}
+
+	/// Checks whether the given player can get the remaining cards (and call Grand Tichu)
+	pub fn can_get_cards(&self, plr_id: usize) -> bool {
+		let finished = self
+			.players
+			.get(plr_id)
+			.map(Player::finished)
+			.unwrap_or(true);
+
+		self.phase == Phase::Distributing && !finished
 	}
 
 	/// Checks whether the given 'plr_id' can give the cards away to 'target'.
@@ -628,12 +669,12 @@ impl Game {
 
 	/// Returns the number of finished players
 	pub fn num_finished_players(&self) -> usize {
-		self.players.iter().filter(|plr| plr.finished()).count()
+		self.players.iter().filter(|p| p.finished()).count()
 	}
 
 	/// Returns the number of unfinished players
 	pub fn num_unfinished_players(&self) -> usize {
-		self.players.iter().filter(|plr| !plr.finished()).count()
+		self.players.len() - self.num_finished_players()
 	}
 
 	/// Returns the number of unfinished teams
@@ -645,11 +686,6 @@ impl Game {
 		}
 
 		finished.iter().filter(|&b| !b).count()
-	}
-
-	/// Returns the player who finished first
-	pub fn get_first_finished_player(&self) -> Option<usize> {
-		self.first_finished
 	}
 
 	/// Returns true if the round should end

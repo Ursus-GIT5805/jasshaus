@@ -16,11 +16,11 @@ impl Game {
 		let is_legal = match event {
 			Event::Play(trick, wish_opt, _) => return self.legal_to_play(trick, *wish_opt, plr_id),
 			Event::Pass(_) => self.can_pass(plr_id),
-			// Grand Tichu is only announced with DecideGrandTichu
-			Event::Announce(tichu, _) => *tichu == TichuState::Tichu && self.can_announce(plr_id),
+			// Grand Tichu is only announced with GetCards
+			Event::Announce(tichu, _) => self.can_announce(*tichu, plr_id),
 			Event::ExchangeCards(cards) => self.can_exchange(cards, plr_id),
 			Event::GiveAway(target) => self.can_give_away(*target, plr_id),
-			Event::DecideGrandTichu(..) => self.can_announce_gt(plr_id),
+			Event::GetCards(..) => self.can_get_cards(plr_id),
 			// Everything else can only be sent by the server
 			_ => false,
 		};
@@ -45,7 +45,7 @@ impl Game {
 			Event::Pass(_) => self.pass(),
 			Event::Announce(tichu, plr_id) => self.announce(tichu, plr_id),
 			Event::GiveAway(target) => self.give_away(target),
-			Event::DecideGrandTichu(announce, plr_id) => self.decide_grand_tichu(announce, plr_id),
+			Event::GetCards(plr_id) => self.get_cards(plr_id),
 
 			Event::StartExchange => self.start_exchange(),
 			Event::ExchangeCards(cards) => self.exchange(cards, plr_id),

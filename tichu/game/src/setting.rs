@@ -5,10 +5,7 @@ use wasm_bindgen::prelude::*;
 use htmlform::*;
 use htmlform_macros::*;
 
-use crate::{
-	card::NUM_CARDS,
-	preset::{setting_classic, setting_no_exchange},
-};
+use crate::{card::NUM_CARDS, preset::setting_classic};
 
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
@@ -58,9 +55,12 @@ pub struct Setting {
 // TODO actually calculate depending on deck size
 pub const CARDS_PER_PLAYER: usize = 14;
 
-#[derive(PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, thiserror::Error, PartialEq, Eq, Clone, Copy)]
 pub enum SettingError {
+	#[error("Wrong number of players")]
 	WrongNumberOfPlayers,
+
+	#[error("Players receive less cards than needed to decide Grand Tichu")]
 	TooManyGTCards,
 }
 

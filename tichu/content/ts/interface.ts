@@ -77,8 +77,9 @@ export class UI {
 		this.hand = new Hand<Card>(hand_ele, createCardElement, (card) =>
 			this.toggleExchangeCard(card),
 		);
-		this.hand.indicate_new = true;
+		this.hand.indicate_new = false;
 		this.hand.allow_reshuffling = true;
+
 		hand_ele.addEventListener("drop", (e) => this.dropIntoHand(e));
 
 		this.players.click_callback = (plr_id) => this.callbacks.act({ GiveAway: plr_id });
@@ -97,9 +98,9 @@ export class UI {
 
 		onclick("play", () => this.playSelected());
 		onclick("pass", () => act({ Pass: this.player_id }));
-		onclick("announceTichu", () => act({ Announce: ["Tichu", this.player_id] }));
-		onclick("announceGTichu", () => act({ DecideGrandTichu: [true, this.player_id] }));
-		onclick("cancelGTichu", () => act({ DecideGrandTichu: [false, this.player_id] }));
+		onclick("announceTichu", () => this.announce("Tichu"));
+		onclick("announceGTichu", () => this.announce("GrandTichu"));
+		onclick("cancelGTichu", () => act({ GetCards: this.player_id }));
 		onclick("exchange", () => this.exchange());
 	}
 
@@ -186,6 +187,15 @@ export class UI {
 	}
 
 	// ===== Actions =====
+
+	/// While choosing between Tichu and Grand Tichu, it also gets the remaining cards
+	private announce(tichu: TichuState) {
+		this.callbacks.act({ Announce: [tichu, this.player_id] });
+
+		if (this.view.phase === "Distributing" && this.view.can_get_cards) {
+			this.callbacks.act({ GetCards: this.player_id });
+		}
+	}
 
 	private playSelected() {
 		const tricks = this.callbacks.getLegalTricks(this.hand.get_selected());
@@ -424,13 +434,13 @@ export class UI {
 	}
 
 	private renderButtons() {
-		const { can_play, can_pass, can_announce, can_decide_gt } = this.view;
+		const { can_play, can_pass, can_announce_tichu, can_announce_grand_tichu, can_get_cards } = this.view;
 
 		setVisible(getEle("play"), can_play);
 		setVisible(getEle("pass"), can_pass);
-		setVisible(getEle("announceTichu"), can_announce);
-		setVisible(getEle("announceGTichu"), can_decide_gt);
-		setVisible(getEle("cancelGTichu"), can_decide_gt);
+		setVisible(getEle("announceTichu"), can_announce_tichu);
+		setVisible(getEle("announceGTichu"), can_announce_grand_tichu);
+		setVisible(getEle("cancelGTichu"), can_get_cards);
 	}
 
 	private renderDetails() {

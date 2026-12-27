@@ -49,6 +49,9 @@ pub enum Effect {
 		plr_id: usize,
 		number: u8,
 	},
+	GotCards {
+		plr_id: usize,
+	},
 	ReceivedCards {
 		cards: Vec<ReceivedCard>,
 	},
@@ -98,8 +101,10 @@ pub struct View {
 
 	pub can_play: bool,
 	pub can_pass: bool,
-	pub can_announce: bool,
-	pub can_decide_gt: bool,
+	pub can_announce_tichu: bool,
+	pub can_announce_grand_tichu: bool,
+	/// The player has to call Grand Tichu, Tichu or nothing
+	pub can_get_cards: bool,
 	pub can_exchange: bool,
 	pub must_give_away: bool,
 }
@@ -236,8 +241,9 @@ impl GameClient {
 
 			can_play: phase == ViewPhase::Playing && (is_on_turn || self.can_bomb()),
 			can_pass: can_act && game.can_pass(plr_id),
-			can_announce: can_act && game.can_announce(plr_id),
-			can_decide_gt: can_act && game.can_announce_gt(plr_id),
+			can_announce_tichu: game.can_announce_tichu(plr_id),
+			can_announce_grand_tichu: game.can_announce_grand_tichu(plr_id),
+			can_get_cards: can_act && game.can_get_cards(plr_id),
 			can_exchange: phase == ViewPhase::Exchange && !has_exchanged,
 			must_give_away: phase == ViewPhase::GiveAway && is_on_turn,
 		}
@@ -258,13 +264,10 @@ impl GameClient {
 			// A bomb never contains the One, so there's no wish
 			Event::Play(trick, ..) if trick.is_bomb() => Effect::Bomb,
 			Event::Play(trick, ..) if trick.kind == TrickKind::Dog => Effect::Dog,
+			Event::GetCards(id) => Effect::GotCards { plr_id: *id },
 			Event::Announce(tichu, plr_id) => Effect::Announced {
 				plr_id: *plr_id,
 				tichu: *tichu,
-			},
-			Event::DecideGrandTichu(true, plr_id) => Effect::Announced {
-				plr_id: *plr_id,
-				tichu: TichuState::GrandTichu,
 			},
 			Event::ReceiveCards(cards) => Effect::ReceivedCards {
 				cards: self.get_received_cards(cards),
