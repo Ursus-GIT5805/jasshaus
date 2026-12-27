@@ -189,16 +189,17 @@ impl GameClient {
 		Some(action)
 	}
 
-	/// Returns the legal tricks which use exactly the given cards
+	/// Returns the legal tricks which use exactly the given cards, starting with the strongest
 	pub fn get_legal_tricks(&self, cards: Vec<Card>) -> Vec<Trick> {
 		if !self.can_act() {
 			return vec![];
 		}
 
-		parse_all_tricks(Cardset::from(cards))
-			.into_iter()
-			.filter(|trick| self.is_legal_trick(trick))
-			.collect()
+		let mut tricks = parse_all_tricks(Cardset::from(cards));
+		tricks.retain(|trick| self.is_legal_trick(trick));
+		tricks.sort_by_key(|trick| (trick.rule().tier(), trick.power));
+		tricks.reverse();
+		tricks
 	}
 
 	pub fn setting(&self) -> Setting {

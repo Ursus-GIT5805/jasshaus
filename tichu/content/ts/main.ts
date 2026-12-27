@@ -16,7 +16,8 @@ function setupSettings() {
 	if (!form.ele) return;
 
 	getEle("settings").append(form.ele);
-	window.onbeforeunload = () => save_tichu_setting(form.get());
+	// Save it immediately, so it already applies to the current game
+	form.ele.addEventListener("change", () => save_tichu_setting(form.get()));
 
 	let toggle = () => {
 		let visible = getComputedStyle(SettingWindow).display !== "none";

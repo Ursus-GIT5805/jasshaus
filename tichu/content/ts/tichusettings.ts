@@ -5,7 +5,7 @@ const LOCALSTORAGE_KEY = "TichuData";
 export var tichu_settings: any = {
 	choose_best: {
 		"#name": "Autoplay best trick",
-		"#desc": "Play always the strongest trick, if there are more options",
+		"#desc": "If a set of cards is one of multiple different tricks, pick the strongest",
 		"#type": "bool",
 		"#default": true,
 	},

@@ -12,6 +12,7 @@ import {
 	View,
 } from "../pkg/tichu_game.js";
 import { createEle, setTextOf, setVisible } from "./dom.js";
+import { get_tichu_settings } from "./tichusettings.js";
 import { getEle } from "./utility.js";
 import { ClientID, PlayerID } from "./wshandler.js";
 import { CirclePlayer } from "./players.js";
@@ -34,7 +35,7 @@ const TICHU_NAMES: Record<TichuState, string> = {
 export interface UICallbacks {
 	/// Try to do an action. Returns false if it's illegal.
 	act: (action: GameEvent) => boolean;
-	/// Get all tricks that can be played with exactly these cards
+	/// Get all tricks that can be played with exactly these cards, starting with the strongest
 	getLegalTricks: (cards: Card[]) => Trick[];
 	/// Called when a player says something about the game
 	onmessage: (msg: string, plr_id: PlayerID) => void;
@@ -188,9 +189,12 @@ export class UI {
 
 	private playSelected() {
 		const tricks = this.callbacks.getLegalTricks(this.hand.get_selected());
+		if (tricks.length === 0) return;
 
-		if (tricks.length === 1) this.playTrick(tricks[0]);
-		else if (tricks.length > 1) this.openTrickWindow(tricks);
+		const choose_best: boolean = get_tichu_settings().choose_best;
+
+		if (tricks.length === 1 || choose_best) this.playTrick(tricks[0]);
+		else this.openTrickWindow(tricks);
 	}
 
 	private openTrickWindow(tricks: Trick[]) {
