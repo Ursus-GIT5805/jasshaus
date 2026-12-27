@@ -198,14 +198,10 @@ where
 
 	/// Unregister the client with the given id
 	pub async fn unregister(&mut self, client_id: usize) {
-		if self.vote.is_some() {
-			if let Some(client) = self.clients.get(&client_id) {
-				if client.vote.is_some() {
-					self.num_votes -= 1;
-					self.evaluate_vote().await;
-				}
-			}
-		}
+		let has_voted = self
+			.clients
+			.get(&client_id)
+			.map_or(false, |client| client.vote.is_some());
 
 		let pid = if let Some(client) = self.clients.get_mut(&client_id) {
 			client.close().await;
@@ -221,6 +217,12 @@ where
 		self.clients
 			.send_to_all(ClientDisconnected::<E>(client_id))
 			.await;
+
+		// The remaining clients could've all voted already
+		if self.vote.is_some() && !self.clients.is_empty() {
+			self.num_votes -= has_voted as usize;
+			self.evaluate_vote().await;
+		}
 	}
 
 	/// Start a new vote
