@@ -20,6 +20,7 @@ const exchangeHolder = getEle("exchangeHolder");
 const exchangeButton = getEle("exchange");
 const trickWindow = getEle("trickWindow");
 const wishWindow = getEle("wishWindow");
+const infoWindow = getEle("infoWindow");
 
 const TICHU_NAMES: Record<TichuState, string> = {
 	None: "",
@@ -118,6 +119,7 @@ export class UI {
 			ele.innerHTML = `
 				<div>Cards: <span text="num_cards${id}">0</span></div>
 				<div text="pass_info${id}"></div>
+				<div text="tichu_info${id}"></div>
 			`;
 			this.players.addEle(ele, id);
 		}
@@ -151,7 +153,8 @@ export class UI {
 			const ele = createEle("div");
 			ele.innerHTML = `
 				<span text="short_player${id}">???</span>
-				<span>(Cards: <span text="num_cards${id}">0</span>)</span>
+				<span> (Cards: <span text="num_cards${id}">0</span>)</span>
+				<span class="HideOnEmptySpan"> [<span text="tichu_info${id}"></span>]</span>
 			`;
 			return ele;
 		});
@@ -397,12 +400,20 @@ export class UI {
 				Disabled: must_give_away && is_teammate,
 			};
 
+			const tichu_text: Record<TichuState, string> = {
+				None: "",
+				Tichu: "Tichu",
+				GrandTichu: "Grand Tichu",
+			};
+
+
 			for (const [name, state] of Object.entries(classes)) {
 				this.players.toggleClass(name, id, state);
 			}
 
 			setTextOf(`num_cards${id}`, `${plr.num_cards}`);
 			setTextOf(`pass_info${id}`, plr.has_passed ? "Passed" : "");
+			setTextOf(`tichu_info${id}`, tichu_text[plr.tichu]);
 		});
 
 		this.players.setCurrent(current_player_opt ?? undefined);
@@ -424,9 +435,8 @@ export class UI {
 		getEle("gamePhase").textContent = phase;
 		teams.forEach((team, id) => setTextOf(`points_team${id}`, `${team.points}`));
 
-		const info = getEle("infoWindow");
-		info.textContent = "Choose an opponent to give the dragon.";
-		setVisible(info, must_give_away);
+		if (must_give_away) this.displayInfo("Choose an opponent to give the dragon.");
+		else setVisible(infoWindow, false);
 	}
 
 	private renderEndWindow() {
@@ -460,5 +470,14 @@ export class UI {
 
 		setTextOf(`player${player_id}`, name);
 		setTextOf(`short_player${player_id}`, name.substring(0, 3) || "???");
+	}
+
+	displayInfo(
+		text: string,
+		timeout: number | undefined = undefined
+	) {
+		infoWindow.textContent = text;
+
+		if (timeout !== undefined) setTimeout(() => setVisible(infoWindow, false));
 	}
 }
