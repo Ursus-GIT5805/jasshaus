@@ -1,5 +1,5 @@
 import { Hand } from "./hand.js";
-import { get_card_ele, get_card_of_ele, number_name, trick_to_ele } from "./tichu.js";
+import { createCardElement, number_name, trick_to_ele } from "./tichu.js";
 import {
 	Card,
 	Effect,
@@ -40,6 +40,12 @@ function is_one(card: Card): boolean {
 	return card.color === 4 && card.number === 0;
 }
 
+/// Get the card that's being dragged (set by Hand and the exchange slots)
+function get_dragged_card(e: DragEvent): undefined | Card {
+	const data = e.dataTransfer?.getData("card");
+	return data ? JSON.parse(data) : undefined;
+}
+
 /// Displays the view of the GameClient. It doesn't know any rules.
 export class UI {
 	player_id: PlayerID = 0;
@@ -55,12 +61,20 @@ export class UI {
 	/// The trick to play after choosing a wish
 	wish_trick: undefined | Trick = undefined;
 
+	/// The card for each other player, starting with the next one
+	exchange_slots: (undefined | Card)[] = [];
+
 	constructor(callbacks: UICallbacks) {
 		this.callbacks = callbacks;
 
-		this.hand = new Hand<Card>(getEle("cards"), get_card_ele, () => {});
+		// Clicking only selects the cards while playing, otherwise the handler is called
+		const hand_ele = getEle("cards");
+		this.hand = new Hand<Card>(hand_ele, createCardElement, (card) =>
+			this.toggleExchangeCard(card),
+		);
 		this.hand.indicate_new = true;
 		this.hand.allow_reshuffling = true;
+		hand_ele.addEventListener("drop", (e) => this.dropIntoHand(e));
 
 		this.players.click_callback = (plr_id) => this.callbacks.act({ GiveAway: plr_id });
 
@@ -147,15 +161,21 @@ export class UI {
 
 	/// Create a slot for each other player
 	private setupExchangeSlots() {
-		const slots = this.view.players.slice(1).map((_, i) => {
-			const slot = createEle("div");
-			slot.id = `exchange${i}`;
-			slot.ondragover = (e) => e.preventDefault();
-			slot.ondrop = (e) => this.dropIntoSlot(e, slot);
-			return slot;
+		const num_players = this.view.players.length;
+		this.exchange_slots = this.view.players.slice(1).map(() => undefined);
+
+		const eles = this.exchange_slots.map((_, i) => {
+			const name = createEle("div");
+			name.setAttribute("text", `player${(this.player_id + i + 1) % num_players}`);
+
+			const ele = createEle("div", "ExchangeSlot");
+			ele.append(createEle("div", "ExchangeCard"), name);
+			ele.addEventListener("dragover", (e) => e.preventDefault());
+			ele.addEventListener("drop", (e) => this.dropIntoSlot(e, i));
+			return ele;
 		});
 
-		exchangeHolder.replaceChildren(...slots);
+		exchangeHolder.replaceChildren(...eles);
 	}
 
 	// ===== Actions =====
@@ -200,20 +220,53 @@ export class UI {
 		this.wish_trick = undefined;
 	}
 
-	private dropIntoSlot(e: DragEvent, slot: HTMLElement) {
-		const card = document.getElementById(e.dataTransfer?.getData("id") || "");
-		const parent = document.getElementById(e.dataTransfer?.getData("parent") || "");
-		if (!card || !parent || !this.view.can_exchange) return;
+	/// Returns the slot containing the card, or -1 if it's still in the hand
+	private getSlotOf(card: Card): number {
+		const id = get_card_id(card);
+		return this.exchange_slots.findIndex((other) => other && get_card_id(other) === id);
+	}
 
-		// Swap with the card that's already in the slot
-		parent.append(...Array.from(slot.children));
-		slot.append(card);
+	private setSlot(slot: number, card: undefined | Card) {
+		this.exchange_slots[slot] = card;
+		this.renderExchange();
+	}
+
+	/// Put the card into the next free slot, or take it back
+	private toggleExchangeCard(card: Card) {
+		if (!this.view.can_exchange) return;
+
+		const slot = this.getSlotOf(card);
+		const free_slot = this.exchange_slots.indexOf(undefined);
+
+		if (slot !== -1) this.setSlot(slot, undefined);
+		else if (free_slot !== -1) this.setSlot(free_slot, card);
+	}
+
+	private dropIntoSlot(e: DragEvent, slot: number) {
+		e.preventDefault();
+
+		const card = get_dragged_card(e);
+		if (!card || !this.view.can_exchange) return;
+
+		// If it's from another slot, swap the cards
+		const old_slot = this.getSlotOf(card);
+		if (old_slot !== -1) this.exchange_slots[old_slot] = this.exchange_slots[slot];
+
+		this.setSlot(slot, card);
+	}
+
+	private dropIntoHand(e: DragEvent) {
+		e.preventDefault();
+
+		const card = get_dragged_card(e);
+		if (!card || !this.view.can_exchange) return;
+
+		const slot = this.getSlotOf(card);
+		if (slot !== -1) this.setSlot(slot, undefined);
 	}
 
 	private getSlotCards(): Card[] {
-		const eles = Array.from(exchangeHolder.children).flatMap((slot) => Array.from(slot.children));
-		const cards = eles.map((ele) => get_card_of_ele(ele));
-		return cards.filter((card): card is Card => card !== undefined);
+		return this.exchange_slots.filter((card): card is Card => card !== undefined);
 	}
 
 	private exchange() {
@@ -237,7 +290,7 @@ export class UI {
 			this.message("I received the dragon!", effect.ReceivedDragon.plr_id);
 		} else if ("ReceivedCards" in effect) {
 			for (const { plr_id, card } of effect.ReceivedCards.cards) {
-				this.players.setMessage(get_card_ele(card), plr_id, 20000);
+				this.players.setMessage(createCardElement(card), plr_id, 20000);
 			}
 		}
 	}
@@ -252,8 +305,8 @@ export class UI {
 	render(view: View) {
 		this.view = view;
 
-		this.renderExchangeWindow();
 		this.renderHand();
+		this.renderExchange();
 		this.renderTable();
 		this.renderPlayers();
 		this.renderButtons();
@@ -266,21 +319,39 @@ export class UI {
 		}
 	}
 
-	private renderExchangeWindow() {
-		const is_open = this.view.phase === "Exchange";
+	private renderExchange() {
+		const { phase, can_exchange } = this.view;
 
+		const is_open = phase === "Exchange";
+		if (!is_open) this.exchange_slots.fill(undefined);
 		setVisible(getEle("exchangeWindow"), is_open);
-		exchangeButton.classList.toggle("Disabled", !this.view.can_exchange);
 
-		if (!is_open) {
-			for (const slot of Array.from(exchangeHolder.children)) slot.replaceChildren();
-		}
+		exchangeHolder.querySelectorAll(".ExchangeCard").forEach((ele, i) => {
+			const card = this.exchange_slots[i];
+			ele.replaceChildren(...(card ? [this.createSlotCard(card)] : []));
+		});
+
+		// Only hide them in the hand, so they return to the same place
+		this.hand.setHidden((card) => this.getSlotOf(card) !== -1);
+
+		const is_complete = !this.exchange_slots.includes(undefined);
+		exchangeButton.classList.toggle("Disabled", !can_exchange || !is_complete);
+		exchangeButton.textContent = can_exchange ? "Exchange" : "Waiting for the others...";
+	}
+
+	private createSlotCard(card: Card): HTMLElement {
+		const ele = createCardElement(card);
+		ele.draggable = true;
+		ele.addEventListener("click", () => this.toggleExchangeCard(card));
+		ele.addEventListener("dragstart", (e) => {
+			e.dataTransfer?.setData("card", JSON.stringify(card));
+		});
+		return ele;
 	}
 
 	/// Only change what's different, so the player's order and selection is kept
 	private renderHand() {
-		const slot_ids = new Set(this.getSlotCards().map((card) => get_card_id(card)));
-		const cards = this.view.hand.filter((card) => !slot_ids.has(get_card_id(card)));
+		const cards = this.view.hand;
 		const ids = cards.map((card) => get_card_id(card));
 
 		const old_cards = this.hand.getCards();

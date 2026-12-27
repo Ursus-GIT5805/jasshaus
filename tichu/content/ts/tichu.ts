@@ -1,27 +1,25 @@
 import { Card, get_display_cards, Trick } from "../pkg/tichu_game.js";
 import { createEle } from "./dom.js";
 
-const card_of_ele = new WeakMap<Element, Card>();
-
 function get_card_img(card: Card): string {
 	return `./img/classic/card${card.color},${card.number + 1}.jpg`;
 }
 
-export function get_card_ele(card: Card): HTMLElement {
-	let ele = createEle("img", "Card");
-	ele.src = get_card_img(card);
-	card_of_ele.set(ele, card);
-	return ele;
-}
+/// Create the picture of a card inside a wrapper, so cards can overlap (see game.css)
+export function createCardElement(card: Card): HTMLElement {
+	let img = createEle("img", "Card");
+	img.src = get_card_img(card);
+	img.draggable = false; // The wrapper is dragged instead
 
-/// Get the card of an element created by `get_card_ele`
-export function get_card_of_ele(ele: Element): Card | undefined {
-	return card_of_ele.get(ele);
+	let ele = createEle("div", "CardWrapper");
+	ele.append(img);
+
+	return ele;
 }
 
 function cards_to_ele(cards: Card[]): HTMLElement {
 	let ele = createEle("div", "Trick");
-	for (let card of cards) ele.append(get_card_ele(card));
+	for (let card of cards) ele.append(createCardElement(card));
 	return ele;
 }
 

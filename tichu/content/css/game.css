@@ -168,35 +168,47 @@ body {
 }
 
 #exchangeWindow {
-	max-width: 60%;
+	z-index: 10;
 	max-height: 50%;
+	box-sizing: border-box;
 
 	overflow: auto;
+	text-align: center;
+
+	h2, p { margin: 0 0 0.5rem 0; }
 }
 
+/* The next player sits on the right, so their slot is there too */
 #exchangeHolder {
 	display: flex;
 	flex-direction: row-reverse;
-	justify-content: space-evenly;
+	justify-content: center;
+}
 
-	> div {
-		position: relative;
+.ExchangeSlot {
+	width: 14vh;
+	margin: 0.5rem;
 
-		width: 5em;
-		height: 8em;
-
-		margin: 0.5em;
-		padding: 1em;
-		border-radius: 1em;
-
-		background-color: #660000;
-
-		> {
-			width: 100%;
-			height: 100%;
-			box-sizing: border-box;
-		}
+	/* Name of the player who gets the card */
+	> :last-child {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
+}
+
+.ExchangeCard {
+	display: flex;
+	justify-content: center;
+
+	--card-height: calc(18vh - 4px);
+
+	height: 18vh;
+	box-sizing: border-box;
+	border: 2px dashed #DA614C;
+	border-radius: 0.25rem;
+
+	img { cursor: pointer; }
 }
 
 .Disabled {
@@ -207,20 +219,32 @@ body {
 
 /* --- */
 
+#cards { --card-height: calc(var(--hand-height) - 4px); }
+
+/* If there isn't enough space, the wrapper gets smaller than its card,
+   so the next card overlaps it. */
+.CardWrapper {
+	/* Keeps the order of the cards, even if one is raised */
+	position: relative;
+	min-width: 0;
+
+	img {
+		display: block;
+		height: var(--card-height, auto);
+		box-sizing: border-box;
+	}
+}
+
+.CardWrapper.NewCard img { border: 4px solid #00FF00; }
+
+/* Nothing overlaps the last visible card, so it needs its entire width */
+.CardWrapper:nth-last-child(1 of :not(.Hidden)) {
+	flex-shrink: 0;
+}
+
 .Trick {
 	display: flex;
 	flex-direction: row;
-
-	img {
-		object-fit: cover;
-		object-position: 0 0;
-
-		overflow: hidden;
-	}
-
-	img:last-child {
-		overflow: visible;
-	}
 }
 
 .TrickWrapper {
@@ -242,18 +266,17 @@ body {
     border-style: solid;
     border-color: #008100;
 
+	--card-height: 10rem;
+
 	> * {
 		position: absolute;
 
+		width: max-content;
 		max-width: 100%;
 
 		left: 50%;
 		top: 50%;
 		transform: translateX(-50%) translateY(-50%);
-	}
-
-	.Trick {
-		height: 10em;
 	}
 }
 
