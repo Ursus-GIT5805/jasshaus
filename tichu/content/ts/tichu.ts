@@ -2,7 +2,7 @@ import { Card, get_display_cards, get_phoenix_number, Trick } from "../pkg/tichu
 import { createEle } from "./dom.js";
 
 function get_card_img(card: Card): string {
-	return `./img/classic/card${card.color},${card.number + 1}.jpg`;
+	return `./img/classic/card${card.color},${card.number + 1}.png`;
 }
 
 /// Create the picture of a card inside a wrapper, so cards can overlap (see game.css)
