@@ -103,11 +103,26 @@ body {
 	background-color: #4685B0;
 	color: #ffffff;
 
+	min-width: 4em;
+
 	text-align: center;
 
 	padding: 0.4em;
-	margin: 0.1em;
+	margin: 0.2em;
 	border-radius: 0.2em;
+}
+
+.Special {
+	background-color: purple;
+	font-weight: bold;
+	border: solid black 0.2em;
+}
+
+.VerySpecial {
+	color: #FF5555;
+	background-color: #660044;
+	font-weight: bold;
+	border: solid black 0.2em;
 }
 
 .Button:hover {
@@ -120,16 +135,24 @@ body {
 	background-color: gray;
 }
 
-#buttonRow {
+.ButtonRow {
 	position: absolute;
 	display: flex;
 
-	left: 10vw;
 	bottom: var(--hand-height);
 
 	font-size: 1.5rem;
 
 	> * { display: none; }
+}
+
+.ButtonRow.Left {
+	left: 10vw;
+}
+
+.ButtonRow.Right {
+	right: 10vw;
+	flex-direction: row-reverse;
 }
 
 .Card {
@@ -329,11 +352,12 @@ body > .PlayerMSG {
 
 .Passed {
 	color: blueviolet !important;
+	background-color: #000033 !important;
 }
 
 .Best {
 	color: yellow !important;
-	background-color: #333300 !important;
+	background-color: #666600 !important;
 }
 
 #tricklist {
@@ -415,4 +439,20 @@ body > .PlayerMSG {
 
 #wish_window {
 	bottom: var(--hand-height);
+}
+
+#turnindicator {
+	display: none;
+	position: absolute;
+
+	text-align: center;
+	max-width: 12rem;
+	overflow: auto;
+
+	z-index: 42;
+
+	margin: 1rem;
+
+	bottom: var(--hand-height);
+    right: 0;
 }

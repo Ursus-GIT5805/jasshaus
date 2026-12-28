@@ -30,12 +30,14 @@
 			<b class="HideOnEmptySpan" id="wishIndicator">Current wish: <span text="wish_number"></span></b>
 		</div>
 
-		<div id="buttonRow">
-		  <div id="pass" class="Button">Pass</div>
-		  <div id="play" class="Button">Play</div>
-		  <div id="announceGTichu" class="Button">Grand Tichu</div>
-		  <div id="cancelGTichu" class="Button">Continue</div>
-		  <div id="announceTichu" class="Button">Tichu</div>
+		<div class="ButtonRow Left">
+			<div id="announceGTichu" class="Button VerySpecial">Grand Tichu</div>
+			<div id="announceTichu" class="Button Special">Tichu</div>
+			<div id="cancelGTichu" class="Button">Continue</div>
+			<div id="pass" class="Button">Pass</div>
+		</div>
+		<div class="ButtonRow Right">
+			<div id="play" class="Button">Play</div>
 		</div>
 
 		<!-- Popup windows -->
@@ -83,9 +85,13 @@
 		  <div style="display: flex; flex-wrap: wrap; justify-content: center;">
 			<div class="Button" id="closeSettings">Close</div>
 			<a href="index.html">
-			  <div class="Button Important" id="closeSettings">Leave Room</div>
+				<div class="Button Important" id="closeSettings">Leave Room</div>
 			</a>
 		  </div>
+		</div>
+
+		<div class="Board" id="turnindicator">
+			<a>Your turn</a>
 		</div>
 
 		<noscript>

@@ -61,6 +61,7 @@ pub enum TichuState {
 #[derive(Clone, PartialEq, Eq, Copy, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Phase {
+	None,
 	Distributing,
 	Exchange,
 	GiveAway,
@@ -176,7 +177,7 @@ impl Game {
 			.collect();
 
 		Self {
-			phase: Phase::Distributing,
+			phase: Phase::None,
 			wished_number: None,
 			best_trick: None,
 			played_cards: Cardset::default(),
@@ -406,11 +407,14 @@ impl Game {
 		for plr in self.players.iter_mut() {
 			plr.finished = false;
 		}
+
 		self.current_player = self
 			.players
 			.iter()
 			.position(|plr| plr.cards.contains(ONE))
 			.unwrap_or(0);
+
+		self.best_player = self.current_player;
 	}
 
 	fn handle_tichu(&mut self, plr_id: usize) {
@@ -533,6 +537,7 @@ impl Game {
 				return Err(GameError::IllegalWish);
 			}
 		}
+
 		if plr_id != self.current_player {
 			// Only bombs can be played out of turn, if a trick was already played
 			if !trick.is_bomb() || self.best_trick.is_none() {
@@ -686,6 +691,19 @@ impl Game {
 		}
 
 		finished.iter().filter(|&b| !b).count()
+	}
+
+	pub fn has_passed(&self, plr_id: PlayerID) -> bool {
+		if self.best_trick.is_none() {
+			return false;
+		}
+
+		let n = self.players.len();
+
+		let idx_curplr = (self.current_player + n - self.best_player) % n;
+		let idx_plr = (plr_id + n - self.best_player) % n;
+
+		0 < idx_plr && idx_plr < idx_curplr
 	}
 
 	/// Returns true if the round should end

@@ -133,7 +133,6 @@ pub struct GameClient {
 
 	trick_opt: Option<Trick>,
 	/// Players who passed on the current trick
-	passed: Vec<PlayerID>,
 	finished_opt: Option<FinishedRound>,
 }
 
@@ -146,7 +145,6 @@ impl GameClient {
 			game: Game::new(Setting::default()),
 			status: Status::Waiting,
 			trick_opt: None,
-			passed: vec![],
 			finished_opt: None,
 		}
 	}
@@ -164,9 +162,6 @@ impl GameClient {
 		self.update_table(&event);
 		self.game.handle_event(event, self.player_id);
 
-		if self.game.best_trick.is_none() {
-			self.passed.clear();
-		}
 		if let Some(status) = new_status_opt {
 			self.reset(status);
 		}
@@ -298,9 +293,7 @@ impl GameClient {
 		match event {
 			Event::Play(trick, ..) => {
 				self.trick_opt = Some(trick.clone());
-				self.passed.clear();
 			}
-			Event::Pass(plr_id) => self.passed.push(*plr_id),
 			Event::GiveAway(_) | Event::StartDistribution(_) => self.trick_opt = None,
 			_ => {}
 		}
@@ -309,7 +302,6 @@ impl GameClient {
 	fn reset(&mut self, status: Status) {
 		self.status = status;
 		self.trick_opt = self.game.best_trick.clone();
-		self.passed.clear();
 		self.finished_opt = None;
 
 		// After joining, the game could've already ended
@@ -374,6 +366,7 @@ impl GameClient {
 			Status::Waiting => ViewPhase::Waiting,
 			Status::Over => ViewPhase::GameOver,
 			Status::Running => match self.game.phase {
+				Phase::None => ViewPhase::Waiting,
 				Phase::Distributing => ViewPhase::Distributing,
 				Phase::Exchange => ViewPhase::Exchange,
 				Phase::Playing => ViewPhase::Playing,
@@ -427,7 +420,7 @@ impl GameClient {
 					},
 					is_deciding,
 					is_finished,
-					has_passed: self.passed.contains(&id),
+					has_passed: self.game.has_passed(id),
 					has_best_trick: is_visible_trick_best && game.best_player == id,
 				}
 			})
