@@ -4,7 +4,6 @@ use game_server::socket_message::SocketMessage;
 use rand::prelude::SliceRandom;
 use rand::Rng;
 
-use crate::event::GameError;
 use crate::*;
 use game_server::room::{client::*, *};
 use Event::*;
@@ -112,7 +111,7 @@ impl JassRoom {
 
 	fn deal_cards(&mut self) {
 		let hands = self.get_random_hands();
-		self.game.start_new_round(hands);
+		self.game.hand_out_cards(hands);
 	}
 
 	/// Start the round with the cards that were dealt before
@@ -126,7 +125,7 @@ impl JassRoom {
 		let is_random = self.game.setting.announce == AnnounceRule::Random;
 		if is_random && !self.game.is_game_over() {
 			let event = self.get_random_announcement();
-			let plr_id = self.game.current_player;
+			let plr_id = self.game.active_player;
 			self.announce(clients, event, plr_id).await;
 		}
 	}
@@ -224,7 +223,7 @@ impl ServerRoom<Event> for JassRoom {
 		};
 
 		self.game.first_announcer = annplr;
-		self.game.current_player = self.game.first_announcer;
+		self.game.active_player = self.game.first_announcer;
 		self.starts += 1;
 
 		clients

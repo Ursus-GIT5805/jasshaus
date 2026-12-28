@@ -19,7 +19,10 @@ use_mod!(setting); // Setting of a Game
 use_mod!(player); // Definition of a player
 use_mod!(playtypeset); // used by team.rs
 use_mod!(team); // Definition of a team
+
+// Implementing the systems
 use_mod!(marriage);
+use_mod!(legal);
 
 // Only include this if we want to compile the server
 #[cfg(feature = "server")]
@@ -76,16 +79,16 @@ pub struct Game {
 	pub joker: Option<usize>,
 	pub ruleset: RuleSet,
 	pub first_announcer: PlayerID,
-	pub current_player: PlayerID,
+	pub active_player: PlayerID,
 
 	pub round: usize,
 
 	pub setting: Setting,
 }
 
-#[wasm_bindgen]
+// #[wasm_bindgen]
 impl Game {
-	#[wasm_bindgen(constructor)]
+	// #[wasm_bindgen(constructor)]
 	pub fn new(setting: Setting) -> Self {
 		let mut plrs = vec![Player::default(); setting.num_players];
 
@@ -123,7 +126,7 @@ impl Game {
 			ruleset: RuleSet::default(),
 
 			first_announcer: 0,
-			current_player: 0,
+			active_player: 0,
 
 			passed: 0,
 
@@ -145,12 +148,39 @@ impl Game {
 
 	// Events ------
 
-	/// Update results from the current round
+	fn clear_round_data(&mut self) {
+		self.teams.iter_mut().for_each(Team::clear_round_data);
+		self.players.iter_mut().for_each(Player::clear_round_data);
+		self.clear_turn_data();
+
+		self.ruleset = RuleSet::default();
+		self.joker = None;
+		self.last_bid_player = None;
+		self.cards_played = 0;
+		self.passed = 0;
+		self.marriage = MarriageState::None;
+	}
+
+	/// Determine and set the next announce_player
+	pub fn update_first_announcer(&mut self) {
+		for i in 1..self.players.len() {
+			let nplr = (self.first_announcer + i) % self.players.len();
+			let team = self.players[nplr].team_id;
+
+			if self.can_team_announce(team) {
+				self.first_announcer = nplr;
+				break;
+			}
+		}
+	}
+
+	/// Add the points of the current round and restart with an empty one.
+	/// Afterwards, only the new cards are missing.
 	pub fn finish_round(&mut self) {
 		match self.setting.point_eval {
 			PointEval::Add => {
 				for team in self.teams.iter_mut() {
-					team.points += team.gain_points();
+					team.points += team.round_points();
 				}
 			}
 			PointEval::Difference {
@@ -161,7 +191,7 @@ impl Game {
 			} => {
 				for team in self.teams.iter_mut() {
 					let points = {
-						let mut p = team.won_points;
+						let mut p = team.trick_points;
 
 						if include_shows {
 							p += team.show_points;
@@ -194,37 +224,21 @@ impl Game {
 			}
 		}
 
-		for team in self.teams.iter_mut() {
-			team.clear_round_data();
-		}
+		self.clear_round_data();
 
 		// Rotate to the next player who must announce
 		self.round += 1;
 		self.update_first_announcer();
-		self.current_player = self.first_announcer;
+		self.active_player = self.first_announcer;
 	}
 
-	pub fn start_new_round(&mut self, cards: Vec<Cardset>) {
-		for plr in self.players.iter_mut() {
-			plr.shows.clear();
-		}
+	/// Give each player their cards for the new round
+	pub fn hand_out_cards(&mut self, cards: Vec<Cardset>) {
 		let hands = cards.into_iter().enumerate().take(self.players.len());
 
 		for (i, hand) in hands {
 			self.players[i].hand = hand;
 		}
-
-		for team in self.teams.iter_mut() {
-			team.clear_round_data();
-		}
-
-		self.ruleset = RuleSet::default();
-		self.cards_played = 0;
-		self.played_cards.clear();
-		self.turncolor = None;
-		self.bestcard = None;
-		self.passed = 0;
-		self.marriage = MarriageState::None;
 	}
 
 	pub fn does_team_get_points(&self, team_id: TeamID) -> bool {
@@ -235,119 +249,6 @@ impl Game {
 			.unwrap_or(usize::MAX);
 
 		!self.setting.points_only_announcer || team_id == announcing_team
-	}
-
-	/// Returns the points the given team would get for the marriage
-	fn get_marriage_gain(&self, team_id: TeamID) -> i32 {
-		if !self.setting.allow_marriage || !self.does_team_get_points(team_id) {
-			return 0;
-		}
-
-		let mult = if self.setting.marriage_use_multiplicator {
-			self.get_multiplier()
-		} else {
-			1
-		};
-
-		mult * self.setting.marriage_points
-	}
-
-	/// Play the marriage for th given player
-	pub fn play_marriage(&mut self, plr: PlayerID) {
-		let team_id = self.players[plr].team_id;
-
-		self.marriage = MarriageState::PlayedBoth(plr);
-		self.teams[team_id].marriage_points += self.get_marriage_gain(team_id);
-	}
-
-	/// Returns true if the given team would win with the marriage
-	pub fn would_marriage_win(&self, team_id: TeamID) -> bool {
-		match self.setting.end_condition {
-			EndCondition::Points(maxp) => {
-				maxp <= self.teams[team_id].cur_points() + self.get_marriage_gain(team_id)
-			}
-			_ => false,
-		}
-	}
-
-	/// Set a player to have the marriage
-	pub fn add_marriage_to_hand(&mut self, plr: PlayerID) {
-		let trumpf = match self.ruleset.get_trumpf_color() {
-			Some(col) => col,
-			_ => return,
-		};
-
-		let queen = Card::new(trumpf, 6);
-		let king = Card::new(trumpf, 7);
-
-		let hand = &mut self.players[plr].hand;
-		hand.insert(queen);
-		hand.insert(king);
-	}
-
-	/// Determine and set the next announce_player
-	pub fn update_first_announcer(&mut self) {
-		for i in 1..self.players.len() {
-			let nplr = (self.first_announcer + i) % self.players.len();
-			let team = self.players[nplr].team_id;
-
-			if self.can_team_announce(team) {
-				self.first_announcer = nplr;
-				break;
-			}
-		}
-	}
-
-	/// Returns the player who can still play the marriage
-	pub fn player_with_marriage(&self) -> Option<PlayerID> {
-		let trumpf = match self.ruleset.get_trumpf_color() {
-			Some(col) => col,
-			None => return None,
-		};
-
-		let queen = Card::new(trumpf, 6);
-		let king = Card::new(trumpf, 7);
-
-		match self.marriage {
-			MarriageState::None => self
-				.players
-				.iter()
-				.position(|p| p.hand.contains(queen) && p.hand.contains(king)),
-			MarriageState::PlayedOne(plr) => {
-				let hand = &self.players[plr].hand;
-				if hand.contains(queen) || hand.contains(king) {
-					Some(plr)
-				} else {
-					None
-				}
-			}
-			_ => None,
-		}
-	}
-
-	/// Returns the player who played the marriage
-	pub fn player_with_played_marriage(&self) -> Option<PlayerID> {
-		match self.marriage {
-			MarriageState::PlayedBoth(plr) => Some(plr),
-			_ => None,
-		}
-	}
-
-	/// Handles marriage
-	pub fn play_winning_marriage(&mut self) {
-		if !self.setting.allow_marriage {
-			return;
-		}
-
-		let plr = match self.player_with_marriage() {
-			Some(c) => c,
-			None => return,
-		};
-
-		let team = self.players[plr].team_id;
-		if self.would_marriage_win(team) {
-			self.play_marriage(plr);
-		}
 	}
 
 	/// Returns the player with the best show
@@ -428,11 +329,16 @@ impl Game {
 		}
 	}
 
+	/// Returns whether final_points have been redistributed
+	pub fn has_final_points(&self) -> bool {
+		self.is_round_over()
+	}
+
 	// Handle events at the end of a round
 	fn add_final_points(&mut self) {
 		// The team which won the last turn
-		let last_team = self.players[self.current_player].team_id;
-		self.add_points(last_team, self.setting.last_points);
+		let last_team = self.players[self.active_player].team_id;
+		self.add_trick_points(last_team, self.setting.last_points);
 
 		if let Playtype::Molotow = self.ruleset.playtype {
 			// It's important to add the points of eights if no trumpf has been decided
@@ -441,7 +347,7 @@ impl Game {
 				_ => {
 					for tid in 0..self.teams.len() {
 						let num = self.teams[tid].won.count_number(2) as i32;
-						self.add_points(tid, num * 8);
+						self.add_trick_points(tid, num * 8);
 					}
 				}
 			}
@@ -449,13 +355,33 @@ impl Game {
 
 		// When this team won ALL cards: Extra points!
 		if self.teams[last_team].won.len() == self.num_dealt_cards() {
-			self.add_points(last_team, self.setting.match_points);
+			self.add_trick_points(last_team, self.setting.match_points);
+		}
+	}
+
+	fn clear_turn_data(&mut self) {
+		self.played_cards.clear();
+		self.bestcard = None;
+		self.turncolor = None;
+	}
+
+	fn distribute_points(&mut self, best_team: TeamID, trick_points: i32) {
+		for rule in self.setting.point_recv_order.clone() {
+			if self.is_goal_reached() {
+				break;
+			}
+			match rule {
+				PointRule::Play => self.add_trick_points(best_team, trick_points),
+				PointRule::Show => self.add_show_points(),
+				PointRule::Marriage => self.play_winning_marriage(),
+				PointRule::TableShow => self.add_table_show_points(),
+			}
 		}
 	}
 
 	// Handle events at the end of a turn
 	fn end_turn(&mut self) {
-		let points = self
+		let trick_points = self
 			.played_cards
 			.iter()
 			.map(|&card| self.ruleset.get_card_value(card))
@@ -463,26 +389,13 @@ impl Game {
 
 		let best_team = self.players[self.best_player].team_id;
 
-		self.current_player = self.best_player;
+		self.active_player = self.best_player;
 		self.teams[best_team]
 			.won
 			.merge(Cardset::from(self.played_cards.clone()));
 
-		for rule in self.setting.point_recv_order.clone() {
-			if self.is_goal_reached() {
-				break;
-			}
-			match rule {
-				PointRule::Play => self.add_points(best_team, points),
-				PointRule::Show => self.add_show_points(),
-				PointRule::Marriage => self.play_winning_marriage(),
-				PointRule::TableShow => self.add_table_show_points(),
-			}
-		}
-
-		self.played_cards.clear();
-		self.bestcard = None;
-		self.turncolor = None;
+		self.distribute_points(best_team, trick_points);
+		self.clear_turn_data();
 
 		if !self.is_goal_reached() {
 			if self.is_round_over() {
@@ -512,11 +425,11 @@ impl Game {
 		for tid in 0..self.teams.len() {
 			// When a teams has the nine: extra (14-0) points
 			if self.teams[tid].won.contains(Card::new(trumpf, 3)) {
-				self.add_points(tid, 14);
+				self.add_trick_points(tid, 14);
 			}
 			// When a team has the trumpf boy extra (20-2) = 18 points
 			if self.teams[tid].won.contains(Card::new(trumpf, 5)) {
-				self.add_points(tid, 18);
+				self.add_trick_points(tid, 18);
 			}
 		}
 
@@ -524,38 +437,31 @@ impl Game {
 		self.ruleset.active = Playtype::Color(trumpf);
 	}
 
+	/// Returns the points the given team gets for the table shows in the given trick
+	pub fn get_table_show_points(&self, trick: Vec<Card>, team_id: TeamID) -> i32 {
+		if !self.setting.allow_table_shows || !self.does_team_get_points(team_id) {
+			return 0;
+		}
+
+		let mut points = 0;
+		for show in Cardset::from(trick).get_shows() {
+			let value = self.ruleset.get_show_value(show);
+			points += std::cmp::min(value, self.setting.show_points_maximum);
+		}
+
+		if self.setting.table_show_gives_negative {
+			points = -points;
+		}
+		if self.setting.table_show_use_multiplicator {
+			points *= self.get_multiplier();
+		}
+		points
+	}
+
 	fn add_table_show_points(&mut self) {
-		if !self.setting.allow_table_shows {
-			return;
-		}
-
-		let cards = Cardset::from(self.played_cards.clone());
-		let tid = self.players[self.best_player].team_id;
-		if !self.does_team_get_points(tid) {
-			return;
-		}
-
-		for show in cards.get_shows() {
-			let sp = {
-				let mut val = std::cmp::min(
-					self.ruleset.get_show_value(show),
-					self.setting.show_points_maximum,
-				);
-
-				if self.setting.table_show_gives_negative {
-					val = -val;
-				}
-				val
-			};
-
-			let mult = if self.setting.table_show_use_multiplicator {
-				self.get_multiplier()
-			} else {
-				1
-			};
-
-			self.teams[tid].show_points += mult * sp;
-		}
+		let team_id = self.players[self.best_player].team_id;
+		let points = self.get_table_show_points(self.played_cards.clone(), team_id);
+		self.teams[team_id].show_points += points;
 	}
 
 	// Action functions ------
@@ -574,14 +480,14 @@ impl Game {
 		};
 
 		if newbest {
-			self.best_player = self.current_player;
+			self.best_player = self.active_player;
 			self.bestcard = Some(card);
 		}
 
 		// Play the card
 		self.played_cards.push(card);
 		self.cards_played += 1;
-		self.players[self.current_player].hand.erase(card);
+		self.players[self.active_player].hand.erase(card);
 
 		// Rules regaring trumpf
 		if let Some(trumpf) = self.ruleset.get_active_trumpf_color() {
@@ -591,7 +497,7 @@ impl Game {
 				&& (card.number == 6 || card.number == 7)
 				&& Playtype::Everything != self.ruleset.playtype
 			{
-				let plr = self.current_player;
+				let plr = self.active_player;
 
 				match self.marriage {
 					MarriageState::None => self.marriage = MarriageState::PlayedOne(plr),
@@ -612,7 +518,7 @@ impl Game {
 			// self.end_game();
 		} else {
 			// Increment to next player
-			self.current_player = (self.current_player + 1) % self.players.len();
+			self.active_player = (self.active_player + 1) % self.players.len();
 		}
 	}
 
@@ -674,14 +580,24 @@ impl Game {
 		};
 	}
 
-	pub fn pass(&mut self) {
-		loop {
-			self.passed += 1;
-			self.current_player = self.get_announcing_player();
+	/// Returns the value of `passed` after the next pass.
+	/// Skips the players whose team can't announce anymore.
+	fn get_next_passed(&self) -> Option<usize> {
+		for i in 1..=self.players.len() {
+			let passed = self.passed + i;
+			let plr_id = self.get_player_after_passes(passed);
 
-			if self.can_team_announce(self.get_team_of_active_player()) {
-				break;
+			if self.can_team_announce(self.players[plr_id].team_id) {
+				return Some(passed);
 			}
+		}
+		None
+	}
+
+	pub fn pass(&mut self) {
+		if let Some(passes) = self.get_next_passed() {
+			self.passed = passes;
+			self.active_player = self.get_announcing_player();
 		}
 	}
 
@@ -690,7 +606,7 @@ impl Game {
 
 		// Update which playtypes were announced
 		self.ruleset = RuleSet::new(pt, misere);
-		self.current_player = self.get_round_starter();
+		self.active_player = self.get_round_starter();
 
 		if let Some(set) = self.teams[ann_team].announced.as_mut() {
 			match joker {
@@ -745,13 +661,13 @@ impl Game {
 		self.internal_announce(pt, misere, Some(joker));
 	}
 
-	fn get_next_bidder_in_team(&self) -> PlayerID {
-		let team = self.players[self.current_player].team_id;
+	fn get_next_player_in_team(&self, player_id: PlayerID) -> PlayerID {
+		let team = self.players[player_id].team_id;
 		let plrs = self.get_players_of_team(team);
 
 		let idx = plrs
 			.iter()
-			.position(|&x| x == self.current_player)
+			.position(|&x| x == self.active_player)
 			.unwrap_or(0);
 		let next_idx = (idx + 1) % plrs.len();
 
@@ -759,7 +675,7 @@ impl Game {
 	}
 
 	fn proceed_bid(&mut self) {
-		let team = self.players[self.current_player].team_id;
+		let team = self.players[self.active_player].team_id;
 		let next_team = (team + 1) % self.teams.len();
 
 		let start_player = self.get_round_starter();
@@ -781,10 +697,10 @@ impl Game {
 		};
 
 		self.last_bid_player = if next_player != start_player {
-			self.current_player = next_player;
+			self.active_player = next_player;
 			Some(next_player)
 		} else {
-			self.current_player = start_player;
+			self.active_player = start_player;
 			None
 		};
 	}
@@ -794,14 +710,14 @@ impl Game {
 			return;
 		}
 
-		let team = self.players[self.current_player].team_id;
+		let team = self.get_team_of_active_player();
 		let is_same = self.teams[team].target == Some(bid);
-		let next = self.get_next_bidder_in_team();
+		let next = self.get_next_player_in_team(self.active_player);
 
 		if !is_same {
-			self.last_bid_player = Some(self.current_player);
+			self.last_bid_player = Some(self.active_player);
 			self.teams[team].target = Some(bid);
-			self.current_player = next;
+			self.active_player = next;
 		}
 
 		let last_plr = self.last_bid_player.unwrap_or(0);
@@ -809,44 +725,7 @@ impl Game {
 		if last_plr == next {
 			self.proceed_bid();
 		} else {
-			self.current_player = next;
-		}
-	}
-
-	/// Returns whether the given announcement is legal
-	pub fn is_legal_announcement(&self, pt: Playtype, misere: bool, joker: Option<usize>) -> bool {
-		if !self.setting.allow_misere && misere {
-			return false;
-		}
-		if !pt.is_legal() {
-			return false;
-		}
-
-		match self.setting.announce {
-			AnnounceRule::Choose => {
-				let id = pt.get_id();
-				self.setting.playtype[id].allow && joker.is_none()
-			}
-			AnnounceRule::Onetime { .. } => {
-				let id = pt.get_id();
-				if !self.setting.playtype[id].allow {
-					return false;
-				}
-
-				if let Some(index) = joker {
-					self.is_legal_joker(index)
-				} else {
-					let team = self.get_team_of_active_player();
-					let has_announced_before = self.teams[team]
-						.announced
-						.as_ref()
-						.map(|ann| ann.has_id(id, misere))
-						.unwrap_or(false);
-
-					!has_announced_before
-				}
-			}
-			_ => false,
+			self.active_player = next;
 		}
 	}
 
@@ -874,23 +753,23 @@ impl Game {
 	}
 
 	pub fn get_multiplier(&self) -> i32 {
-		match self.joker {
-			Some(joker) => {
-				if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
-					jokers[joker].multiplier
-				} else {
-					unreachable!()
-				}
-			}
+		let joker = match self.joker {
+			Some(joker) => joker,
 			None => {
 				let id = self.ruleset.playtype.get_id();
-				self.setting.playtype[id].multiplier
+				return self.setting.playtype[id].multiplier;
 			}
+		};
+
+		if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
+			jokers[joker].multiplier
+		} else {
+			unreachable!()
 		}
 	}
 
 	/// Add points to a given team, automatically handling misere and multiplicator
-	fn add_points(&mut self, team_id: TeamID, points: i32) {
+	fn add_trick_points(&mut self, team_id: TeamID, points: i32) {
 		let real_team_id = if self.ruleset.misere {
 			(team_id + 1) % self.teams.len()
 		} else {
@@ -898,27 +777,7 @@ impl Game {
 		};
 
 		if self.does_team_get_points(real_team_id) {
-			self.teams[real_team_id].won_points += points * self.get_multiplier();
-		}
-	}
-
-	/// Returns whether the given joker_id can be used by the current team
-	pub fn is_legal_joker(&self, joker: usize) -> bool {
-		match self.setting.announce {
-			AnnounceRule::Onetime { ref jokers, .. } => {
-				if jokers.len() <= joker {
-					return false;
-				}
-
-				let used = self.teams[self.get_team_of_active_player()]
-					.announced
-					.as_ref()
-					.map(|ann| ann.has_joker(joker))
-					.unwrap_or(true);
-
-				!used
-			}
-			_ => false,
+			self.teams[real_team_id].trick_points += points * self.get_multiplier();
 		}
 	}
 
@@ -941,7 +800,7 @@ impl Game {
 	pub fn is_goal_reached(&self) -> bool {
 		match self.setting.end_condition {
 			EndCondition::Points(maxp) => match self.setting.point_eval {
-				PointEval::Add => self.teams.iter().any(|team| maxp <= team.cur_points()),
+				PointEval::Add => self.teams.iter().any(|team| maxp <= team.total_points()),
 				_ => self.teams.iter().any(|team| maxp <= team.points),
 			},
 			EndCondition::Rounds(r) => r as usize <= self.round,
@@ -955,61 +814,9 @@ impl Game {
 		self.is_goal_reached() || is_last_round_over
 	}
 
-	pub fn can_someone_announce(&self) -> bool {
-		let has_team = (0..self.teams.len())
-			.into_iter()
-			.filter(|&id| self.can_team_announce(id))
-			.any(|_| true);
-
-		has_team
-	}
-
-	/// Return whether the given team can announce if it were on turn
-	pub fn can_team_announce(&self, team: TeamID) -> bool {
-		let mut iter = (0..NUM_PLAYTYPES)
-			.into_iter()
-			.filter(|&id| self.setting.playtype[id].allow);
-
-		let next = if let AnnounceRule::Onetime { ref jokers, .. } = self.setting.announce {
-			iter.filter(|&id| {
-				let can_normal = !self.teams[team]
-					.announced
-					.as_ref()
-					.map(|set| set.has_id(id, false))
-					.unwrap_or(true);
-
-				let can_misere = self.setting.allow_misere
-					&& !self.teams[team]
-						.announced
-						.as_ref()
-						.map(|set| set.has_id(id, true))
-						.unwrap_or(true);
-
-				let can_joker = {
-					let total_jokers = jokers.len() as u32;
-					let used_jokers = self.teams[team]
-						.announced
-						.as_ref()
-						.map(|set| set.list_jokers.count_ones())
-						.unwrap_or(total_jokers);
-
-					let available_jokers = total_jokers - used_jokers;
-					0 < available_jokers
-				};
-
-				can_normal || can_misere || can_joker
-			})
-			.next()
-		} else {
-			iter.next()
-		};
-
-		next.is_some()
-	}
-
 	/// Get the player who began the current turn
 	pub fn get_turn_starter(&self) -> PlayerID {
-		(self.current_player + self.players.len() - self.num_played_cards()) % self.players.len()
+		(self.active_player + self.players.len() - self.num_played_cards()) % self.players.len()
 	}
 
 	/// Get the player who started the very first turn
@@ -1040,6 +847,11 @@ impl Game {
 	/// The player who should announce now/or has announced.
 	/// It takes passing into account!
 	pub fn get_announcing_player(&self) -> PlayerID {
+		self.get_player_after_passes(self.passed)
+	}
+
+	/// The player who should announce after the given number of passes
+	fn get_player_after_passes(&self, passed: usize) -> PlayerID {
 		if self.setting.pass_to_same_team {
 			let team = self.players[self.first_announcer].team_id;
 			let plrs = self.get_players_of_team(team);
@@ -1048,62 +860,10 @@ impl Game {
 				.position(|&plr| plr == self.first_announcer)
 				.unwrap_or(0);
 
-			plrs[(pos + self.passed) % plrs.len()]
+			plrs[(pos + passed) % plrs.len()]
 		} else {
-			(self.first_announcer + self.passed) % self.players.len()
+			(self.first_announcer + passed) % self.players.len()
 		}
-	}
-
-	/// Returns true when the given card is legal to play
-	pub fn is_legal_card(&self, hand: &Cardset, card: Card) -> bool {
-		if !hand.contains(card) {
-			return false;
-		}
-		let turncolor = match self.turncolor {
-			Some(c) => c,
-			None => return true,
-		};
-		let bcrd = match self.bestcard {
-			Some(c) => c,
-			None => return true,
-		};
-
-		// First, check all additional rules from trumpf
-		if let Some(trumpf) = self.ruleset.get_active_trumpf_color() {
-			let trumpf_first = turncolor == trumpf;
-			let trumpf_card = card.color == trumpf;
-
-			// Rule: you can't play a weaker trumpf than on the board
-			// You can play it if you have no other choice
-			if !trumpf_first && trumpf_card {
-				// If the first card wasn't a trumpf and the new card is a trumpf, it must be stronger
-				if self.ruleset.is_card_stronger(bcrd, card) {
-					return true;
-				}
-
-				// We know it's a weaker trumpf
-				let num_stronger_trumpf: usize = hand
-					.as_vec()
-					.into_iter()
-					.filter(|c| c.color == trumpf)
-					.filter(|&c| self.ruleset.is_card_stronger(bcrd, c))
-					.count();
-
-				let nothing_else = num_stronger_trumpf == 0 && hand.only_has_color(card.color);
-				let can_hold = hand.has_color(turncolor);
-				let can_undertrumpf = !can_hold && !self.setting.strict_undertrumpf;
-
-				return nothing_else || can_undertrumpf;
-			}
-
-			// Rule: You are NEVER forced to play trumpf-boy
-			if trumpf_first && !trumpf_card && hand.has_color(trumpf) {
-				// You can play ANY card if you only possess the trumpf boy, since in this case you "must" hold trumpf
-				return hand.count_color(trumpf) == 1 && hand.contains(Card::new(trumpf, 5));
-			}
-		}
-		// Basic: You must hold the color if you can
-		turncolor == card.color || !hand.has_color(turncolor)
 	}
 
 	/// Returns true when the given card would beat the current best card
@@ -1123,51 +883,10 @@ impl Game {
 		self.ruleset.is_card_stronger(bcrd, card)
 	}
 
-	/// Returns true when the given player can show
-	pub fn can_show(&self, player_id: PlayerID) -> bool {
-		let is_on_turn = self.current_player == player_id && self.is_playing();
-		self.setting.allow_shows && is_on_turn && self.get_turn_index() == 0
-	}
-
-	/// Returns true when the given player can bid
-	pub fn can_bid(&self, player_id: PlayerID) -> bool {
-		self.is_bidding() && self.current_player == player_id
-	}
-
-	/// Return whether the given player can pass
-	pub fn can_pass(&self, player_id: PlayerID) -> bool {
-		if !self.setting.allow_pass {
-			return false;
-		}
-
-		if self.current_player != player_id || self.is_announced() {
-			return false;
-		}
-
-		let max_passes = {
-			let passes = if self.setting.pass_to_same_team {
-				self.get_players_of_team(self.players[player_id].team_id)
-					.len()
-			} else {
-				self.players.len()
-			};
-
-			// If no back pass is allowed, you can pass one time less
-			passes - (!self.setting.allow_back_pass as usize)
-		};
-
-		self.passed < max_passes
-	}
-
-	/// Returns true when the given player can announce
-	pub fn can_announce(&self, player_id: PlayerID) -> bool {
-		!self.is_announced() && self.get_announcing_player() == player_id
-	}
-
 	/// Returns the team of the currently active player
 	pub fn get_team_of_active_player(&self) -> TeamID {
 		// no check as current_player should be bounded
-		self.players[self.current_player].team_id
+		self.players[self.active_player].team_id
 	}
 
 	/// Returns the currently best team
@@ -1181,7 +900,7 @@ impl Game {
 			.teams
 			.iter()
 			.enumerate()
-			.map(|(i, t)| (t.points, i))
+			.map(|(i, t)| (t.total_points(), i))
 			.collect();
 
 		v.sort();

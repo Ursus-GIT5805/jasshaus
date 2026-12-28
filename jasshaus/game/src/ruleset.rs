@@ -214,6 +214,10 @@ impl RuleSet {
 	/// Returns the card point value
 	/// Regards the overall playtype
 	pub fn get_card_value(&self, card: Card) -> i32 {
+		if !card.is_legal() {
+			return 0;
+		}
+
 		match self.playtype {
 			Playtype::Everything
 			| Playtype::Mezzo

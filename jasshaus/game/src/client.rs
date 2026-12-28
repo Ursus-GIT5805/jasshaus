@@ -281,11 +281,11 @@ impl GameClient {
 		let game = self.get_visible_game();
 
 		let is_active = matches!(phase, Phase::Announce | Phase::Bid | Phase::Play);
-		let is_on_turn = is_active && game.current_player == self.player_id;
+		let is_on_turn = is_active && game.active_player == self.player_id;
 
 		View {
 			phase,
-			current_player: game.current_player,
+			current_player: game.active_player,
 			is_on_turn,
 
 			hand: self.get_hand(phase, is_on_turn),
@@ -313,7 +313,7 @@ impl GameClient {
 
 impl GameClient {
 	fn handle_card(&mut self, card: Card) -> Vec<Effect> {
-		let plr_id = self.game.current_player;
+		let plr_id = self.game.active_player;
 		let is_best = self.game.would_be_best_card(card);
 		let had_marriage = self.game.player_with_played_marriage().is_some();
 
@@ -337,7 +337,7 @@ impl GameClient {
 		let table_points = self.get_table_show_points();
 		if table_points != 0 {
 			effects.push(Effect::TableShow {
-				plr_id: self.game.current_player,
+				plr_id: self.game.active_player,
 				points: table_points,
 			});
 		}
@@ -375,11 +375,10 @@ impl GameClient {
 
 		let summary = get_summary(&finished_game, &self.game);
 
-		// Must be checked before the new round resets the played cards
-		if self.game.is_game_over() {
+		// Before: nobody can announce anymore. After: the last round is reached.
+		if finished_game.is_game_over() || self.game.is_game_over() {
 			self.status = Status::Over;
 		}
-		self.game.start_new_round(vec![]);
 
 		self.finished_opt = Some(FinishedRound {
 			game: finished_game,
@@ -393,7 +392,7 @@ impl GameClient {
 		let effect = match event {
 			Event::GameSetting(_) | Event::GameState(..) => Effect::SettingChanged,
 			Event::Pass => Effect::Passed {
-				plr_id: self.game.current_player,
+				plr_id: self.game.active_player,
 			},
 			Event::Announce(pt, misere) => Effect::Announced {
 				plr_id: self.game.get_announcing_player(),
@@ -408,7 +407,7 @@ impl GameClient {
 				joker_opt: Some(*joker),
 			},
 			Event::EverythingPlaytype(pt) => Effect::ActivePlaytype {
-				plr_id: self.game.current_player,
+				plr_id: self.game.active_player,
 				playtype: *pt,
 			},
 			Event::ShowPoints(points, plr_id) => Effect::ShowPoints {
@@ -424,17 +423,15 @@ impl GameClient {
 
 	/// Points of the table shows, if the trick was just completed
 	fn get_table_show_points(&self) -> i32 {
-		if !self.game.setting.allow_table_shows || !self.game.has_turn_just_started() {
+		if !self.game.has_turn_just_started() {
 			return 0;
 		}
 
+		// The winner of the trick begins the next one
+		let team_id = self.game.get_team_of_active_player();
 		let cards: Vec<Card> = self.trick.iter().map(|c| c.card).collect();
-		let shows = Cardset::from(cards).get_shows();
 
-		shows
-			.into_iter()
-			.map(|show| self.game.ruleset.get_show_value(show))
-			.sum()
+		self.game.get_table_show_points(cards, team_id)
 	}
 
 	/// Rebuild the trick from the game, needed after (re)connecting
@@ -527,7 +524,7 @@ fn get_teams(game: &Game) -> Vec<TeamView> {
 		.map(|(team_id, team)| TeamView {
 			players: game.get_players_of_team(team_id),
 			points: team.points,
-			gain_points: team.gain_points(),
+			gain_points: team.round_points(),
 			target_opt: team.target,
 		})
 		.collect()
@@ -617,8 +614,8 @@ fn get_difference(before: &Game, after: &Game, team_id: TeamID) -> Option<Differ
 	let show_points = (include_shows as i32) * team.show_points;
 	let marriage_points = (include_marriage as i32) * team.marriage_points;
 
-	let points = team.won_points + show_points + marriage_points;
-	let separate_points = team.gain_points() - points;
+	let points = team.trick_points + show_points + marriage_points;
+	let separate_points = team.round_points() - points;
 	let target = team.target.unwrap_or(0);
 
 	// Everything that isn't explained by the difference must be the bonus
@@ -644,16 +641,15 @@ fn get_point_entries(game: &Game, team_id: TeamID) -> Vec<PointEntry> {
 
 	// On misere, the next team gets the points
 	let receiving_team = (last_team + game.ruleset.misere as usize) % game.teams.len();
-	let is_receiving = team_id == receiving_team;
+	let is_receiving = game.has_final_points() && team_id == receiving_team;
 
-	// TODO: If the game ends early, Game::end_round is skipped and these weren't given
 	let multiplier = game.get_multiplier();
 	let last_points = (is_receiving as i32) * game.setting.last_points * multiplier;
 	let match_points =
 		((is_receiving && has_match) as i32) * game.setting.match_points * multiplier;
 
 	let team = &game.teams[team_id];
-	let trick_points = team.won_points - last_points - match_points;
+	let trick_points = team.trick_points - last_points - match_points;
 
 	let entries = vec![
 		(PointSource::Tricks, trick_points),

@@ -14,6 +14,11 @@ pub struct Player {
 }
 
 impl Player {
+	pub fn clear_round_data(&mut self) {
+		self.shows.clear();
+		self.hand.clear();
+	}
+
 	pub fn get_best_show(&self, ruleset: &RuleSet) -> Option<&Show> {
 		let mut show = match self.shows.first() {
 			Some(s) => s,
