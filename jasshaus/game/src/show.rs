@@ -124,6 +124,8 @@ pub fn extract_shows(cards: Vec<Card>) -> Vec<Show> {
 	if 3 <= row {
 		let start = last.number + 1 - row;
 		v.push(Show::new(last.color, start, row));
+	} else if !can_break {
+		return vec![];
 	}
 
 	let all_nums = num_cnt

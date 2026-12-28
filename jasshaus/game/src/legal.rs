@@ -223,6 +223,10 @@ impl Game {
 // Methods for checking an event
 impl Game {
 	pub fn check_event(&self, event: &Event, plr_id: PlayerID) -> Result<(), GameError> {
+		if self.is_game_over() {
+			return Err(GameError::InvalidTiming);
+		}
+
 		match event {
 			Event::PlayCard(card) => self.check_card(*card, plr_id),
 			Event::PlayShow(show) => self.check_show(*show, plr_id),

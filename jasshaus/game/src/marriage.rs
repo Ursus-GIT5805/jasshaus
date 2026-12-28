@@ -36,6 +36,11 @@ impl Game {
 
 	/// Returns true if the given team would win with the marriage
 	pub fn would_marriage_win(&self, team_id: TeamID) -> bool {
+		// Otherwise, the points only count after the round
+		if self.setting.point_eval != PointEval::Add {
+			return false;
+		}
+
 		match self.setting.end_condition {
 			EndCondition::Points(maxp) => {
 				maxp <= self.teams[team_id].total_points() + self.get_marriage_gain(team_id)

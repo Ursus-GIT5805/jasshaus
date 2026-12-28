@@ -641,7 +641,7 @@ fn get_point_entries(game: &Game, team_id: TeamID) -> Vec<PointEntry> {
 
 	// On misere, the next team gets the points
 	let receiving_team = (last_team + game.ruleset.misere as usize) % game.teams.len();
-	let is_receiving = game.has_final_points() && team_id == receiving_team;
+	let is_receiving = game.has_final_points && team_id == receiving_team;
 
 	let multiplier = game.get_multiplier();
 	let last_points = (is_receiving as i32) * game.setting.last_points * multiplier;

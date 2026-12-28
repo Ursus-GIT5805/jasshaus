@@ -70,6 +70,9 @@ pub struct Game {
 	pub turncolor: Option<u8>,
 	pub bestcard: Option<Card>,
 
+	/// Set by `add_final_points`. If the last trick already ends the game, they aren't given.
+	pub has_final_points: bool,
+
 	pub marriage: MarriageState,
 	pub last_bid_player: Option<PlayerID>,
 
@@ -116,6 +119,7 @@ impl Game {
 			best_player: 0,
 			turncolor: None,
 			bestcard: None,
+			has_final_points: false,
 			marriage: MarriageState::None,
 			last_bid_player: None,
 
@@ -156,6 +160,7 @@ impl Game {
 		self.ruleset = RuleSet::default();
 		self.joker = None;
 		self.last_bid_player = None;
+		self.has_final_points = false;
 		self.cards_played = 0;
 		self.passed = 0;
 		self.marriage = MarriageState::None;
@@ -329,13 +334,10 @@ impl Game {
 		}
 	}
 
-	/// Returns whether final_points have been redistributed
-	pub fn has_final_points(&self) -> bool {
-		self.is_round_over()
-	}
-
 	// Handle events at the end of a round
 	fn add_final_points(&mut self) {
+		self.has_final_points = true;
+
 		// The team which won the last turn
 		let last_team = self.players[self.active_player].team_id;
 		self.add_trick_points(last_team, self.setting.last_points);

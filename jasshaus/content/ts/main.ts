@@ -30,7 +30,7 @@ function setupSettings() {
 	window.onbeforeunload = () => save_jass_setting(form.get());
 
 	let toggle = () => {
-		const visible = SettingWindow.style.display != "none";
+		const visible = getComputedStyle(SettingWindow).display !== "none";
 		const style = ["flex", "none"][+visible];
 		SettingWindow.style.display = style;
 	};

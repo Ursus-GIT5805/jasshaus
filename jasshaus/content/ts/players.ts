@@ -20,12 +20,9 @@ export class CirclePlayer {
 
 		if (delay > 0) setTimeout(() => div.remove(), delay);
 
-		const parent = document.getElementById(`wrapper_player${plr_id}`);
-
-		if (parent !== null) {
-			if (parent.children.length == 0) document.documentElement.append(div);
-			else parent.append(div);
-		}
+		// The own player has no wrapper, so the message is displayed above the hand
+		const parent = document.getElementById(`wrapper_player${plr_id}`) ?? document.body;
+		parent.append(div);
 	}
 
 	setCurrent(plr: undefined | PlayerID) {
