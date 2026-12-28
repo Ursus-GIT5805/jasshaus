@@ -5,7 +5,10 @@ use wasm_bindgen::prelude::*;
 use htmlform::*;
 use htmlform_macros::*;
 
-use crate::{card::NUM_CARDS, preset::setting_classic};
+use crate::{
+	card::{Cardset, DOG},
+	preset::setting_classic,
+};
 
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
@@ -20,6 +23,7 @@ pub enum EndCondition {
 pub struct Setting {
 	// Number of players in the game
 	#[Form("#name": "Number of players")]
+	#[Form("#desc": "4 players form two teams, otherwise everyone plays alone and without the Dog")]
 	pub num_players: usize,
 
 	// How does the game end?
@@ -51,10 +55,6 @@ pub struct Setting {
 	pub fast_finish_points: i32,
 }
 
-/// Number of cards each player receives
-// TODO actually calculate depending on deck size
-pub const CARDS_PER_PLAYER: usize = 14;
-
 #[derive(Debug, thiserror::Error, PartialEq, Eq, Clone, Copy)]
 pub enum SettingError {
 	#[error("Wrong number of players")]
@@ -66,15 +66,43 @@ pub enum SettingError {
 
 impl Setting {
 	pub fn is_legal(&self) -> Result<(), SettingError> {
-		if self.num_players != NUM_CARDS / CARDS_PER_PLAYER {
+		// Everyone needs an opponent and at least one card
+		if self.num_players < 2 || self.cards_per_player() == 0 {
 			return Err(SettingError::WrongNumberOfPlayers);
 		}
 
-		if CARDS_PER_PLAYER < self.num_cards_gt {
+		if self.cards_per_player() < self.num_cards_gt {
 			return Err(SettingError::TooManyGTCards);
 		}
 
 		Ok(())
+	}
+
+	/// Only 4 players form teams, otherwise everyone plays alone (e.g. Trichu)
+	pub fn has_teams(&self) -> bool {
+		self.num_players == 4
+	}
+
+	pub fn num_teams(&self) -> usize {
+		if self.has_teams() {
+			2
+		} else {
+			self.num_players
+		}
+	}
+
+	/// Returns all cards used in the game. The Dog is useless without a partner.
+	pub fn get_deck(&self) -> Cardset {
+		let mut deck = Cardset::full();
+		if !self.has_teams() {
+			deck.erase(DOG);
+		}
+		deck
+	}
+
+	/// Returns how many cards each player receives. The remaining ones stay hidden.
+	pub fn cards_per_player(&self) -> usize {
+		self.get_deck().len() / self.num_players
 	}
 }
 

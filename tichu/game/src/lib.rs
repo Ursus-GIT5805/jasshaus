@@ -40,6 +40,8 @@ pub enum Event {
 	StartExchange,
 	DidExchange(usize),
 	ReceiveCards(Vec<Card>),
+	/// The cards nobody received, sent right before the event that ends the round
+	HiddenCards(Cardset),
 	NewGame,
 
 	// The game, the player's hand, and the cards the player exchanges
@@ -142,6 +144,8 @@ pub struct Game {
 	pub wished_number: Option<u8>,
 	best_trick: Option<Trick>,
 	played_cards: Cardset,
+	/// The cards nobody received. It's empty until the round ends.
+	hidden_cards: Cardset,
 
 	pub first_finished: Option<usize>,
 	pub best_player: usize,
@@ -174,8 +178,9 @@ pub enum GameError {
 // #[wasm_bindgen]
 impl Game {
 	pub fn new(setting: Setting) -> Self {
+		let num_teams = setting.num_teams();
 		let players = (0..setting.num_players)
-			.map(|i| Player::new(i & 1))
+			.map(|i| Player::new(i % num_teams))
 			.collect();
 
 		Self {
@@ -183,6 +188,7 @@ impl Game {
 			wished_number: None,
 			best_trick: None,
 			played_cards: Cardset::default(),
+			hidden_cards: Cardset::default(),
 
 			first_finished: None,
 			best_player: 0,
@@ -191,7 +197,7 @@ impl Game {
 			setting,
 
 			players,
-			teams: vec![Team::default(); 2],
+			teams: vec![Team::default(); num_teams],
 		}
 	}
 
@@ -206,6 +212,7 @@ impl Game {
 		self.best_trick = None;
 		self.wished_number = None;
 		self.played_cards.clear();
+		self.hidden_cards.clear();
 		self.phase = Phase::Distributing;
 		self.first_finished = None;
 	}
@@ -246,12 +253,13 @@ impl Game {
 		}
 
 		// Give hand cards of unfinished players (who are all in the same team) to the next team.
-		// The client doesn't know these hands, but they're exactly the cards nobody has won.
+		// The client doesn't know these hands, but they're exactly the dealt cards nobody has won.
 		if let Some(plr_id) = self.players.iter().position(|plr| !plr.finished()) {
 			let next_team = (self.players[plr_id].team_id + 1) % self.teams.len();
 			let receiver = self.get_players_of_team(next_team)[0];
 
-			let mut hands = Cardset::full();
+			let mut hands = self.setting.get_deck();
+			hands.erase_set(&self.hidden_cards);
 			for plr in self.players.iter() {
 				hands.erase_set(&plr.won_cards);
 			}
@@ -327,7 +335,8 @@ impl Game {
 		println!("Finish ratio: {} {}", num_finished_teams, num_at_least_one);
 
 		// One team finished and no other player of another team did!
-		if num_finished_teams == 1 && num_at_least_one == 1 {
+		let is_fast_finish = num_finished_teams == 1 && num_at_least_one == 1;
+		if self.setting.has_teams() && is_fast_finish {
 			// Give extra points for finishing fast
 			let team_id = self.players[plr_id].team_id;
 			self.teams[team_id].points += self.setting.fast_finish_points;
@@ -764,7 +773,7 @@ impl Game {
 
 	/// Returns how many cards a player receives
 	pub fn cards_per_player(&self) -> usize {
-		CARDS_PER_PLAYER
+		self.setting.cards_per_player()
 	}
 
 	/// Clone the gamestate with only public information

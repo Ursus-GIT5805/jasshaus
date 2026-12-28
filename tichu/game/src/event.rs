@@ -58,6 +58,7 @@ impl Game {
 				self.start_new_round();
 				self.players[plr_id].cards = cards;
 			}
+			Event::HiddenCards(cards) => self.hidden_cards = cards,
 			Event::AddCards(cards) => self.players[plr_id].cards.merge(&cards),
 			// Only the server knows who has the One
 			Event::StartPlaying(start_player) => {

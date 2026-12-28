@@ -2,6 +2,7 @@ use crate::setting::Setting;
 use game_server::room::{client::*, *};
 
 use async_trait::*;
+use rand::Rng;
 
 use crate::*;
 
@@ -10,6 +11,7 @@ use Event::*;
 #[derive(Clone, Eq, PartialEq)]
 pub struct TichuRoom {
 	starts: u32,
+	/// The cards that aren't dealt yet. After dealing, only the hidden cards are left.
 	pile: Cardset,
 	game: Game,
 }
@@ -48,9 +50,14 @@ impl TichuRoom {
 		cards
 	}
 
+	fn get_random_player(&self) -> usize {
+		let mut rng = rand::thread_rng();
+		rng.gen_range(0..self.game.players.len())
+	}
+
 	async fn start_round(&mut self, clients: &mut ClientHandler) {
 		self.game.start_new_round();
-		self.pile = Cardset::full();
+		self.pile = self.game.setting.get_deck();
 
 		for plr_id in 0..self.game.players.len() {
 			let cards = self.draw_cards(self.game.setting.num_cards_gt);
@@ -61,6 +68,12 @@ impl TichuRoom {
 
 	async fn start_playing(&mut self, clients: &mut ClientHandler) {
 		self.game.start_playing();
+
+		// If the One is hidden, nobody has it
+		if self.pile.contains(ONE) {
+			self.game.current_player = self.get_random_player();
+		}
+
 		clients
 			.ev_send_to_all(StartPlaying(self.game.current_player))
 			.await;
@@ -68,9 +81,17 @@ impl TichuRoom {
 
 	/// Broadcast an event which could end the round
 	async fn play(&mut self, clients: &mut ClientHandler, event: Event, plr_id: PlayerID) {
-		self.broadcast(clients, event, plr_id).await;
+		self.game.handle_event(event.clone(), plr_id);
+		let is_round_over = self.game.should_round_end();
 
-		if !self.game.should_round_end() {
+		// The clients need the hidden cards to count the points once the round ends
+		if is_round_over && !self.pile.is_empty() {
+			let hidden_event = HiddenCards(self.pile.clone());
+			self.broadcast(clients, hidden_event, plr_id).await;
+		}
+		clients.ev_send_to_all(event).await;
+
+		if !is_round_over {
 			return;
 		}
 

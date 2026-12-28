@@ -19,6 +19,7 @@ pub fn get_presets() -> Vec<Preset> {
 		("Classic 1000", setting_classic()),
 		("Short 500", setting_short()),
 		("No Exchange 1000", setting_no_exchange()),
+		("Trichu 1000 (3 players)", setting_trichu()),
 	];
 
 	presets
@@ -47,6 +48,14 @@ pub fn setting_classic() -> Setting {
 pub fn setting_short() -> Setting {
 	Setting {
 		end_condition: EndCondition::Points(500),
+		..setting_classic()
+	}
+}
+
+/// Three players without teams
+pub fn setting_trichu() -> Setting {
+	Setting {
+		num_players: 3,
 		..setting_classic()
 	}
 }
