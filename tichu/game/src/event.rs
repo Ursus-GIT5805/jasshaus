@@ -19,6 +19,7 @@ impl Game {
 			// Grand Tichu is only announced with GetCards
 			Event::Announce(tichu, _) => self.can_announce(*tichu, plr_id),
 			Event::ExchangeCards(cards) => self.can_exchange(cards, plr_id),
+			Event::UndoExchange(_) => self.can_undo_exchange(plr_id),
 			Event::GiveAway(target) => self.can_give_away(*target, plr_id),
 			Event::GetCards(..) => self.can_get_cards(plr_id),
 			// Everything else can only be sent by the server
@@ -50,6 +51,7 @@ impl Game {
 			Event::StartExchange => self.start_exchange(),
 			Event::ExchangeCards(cards) => self.exchange(cards, plr_id),
 			Event::DidExchange(plr_id) => self.players[plr_id].has_exchanged = true,
+			Event::UndoExchange(plr_id) => self.undo_exchange(plr_id),
 			Event::ReceiveCards(cards) => self.receive_cards(cards, plr_id),
 
 			Event::StartDistribution(cards) => {

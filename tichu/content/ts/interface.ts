@@ -294,9 +294,11 @@ export class UI {
 		return this.exchange_slots.filter((card): card is Card => card !== undefined);
 	}
 
+	/// Commit to the chosen cards, or take them back if it's already done
 	private exchange() {
 		// It's illegal if not all slots are filled
-		this.callbacks.act({ ExchangeCards: this.getSlotCards() });
+		if (this.view.can_exchange) this.callbacks.act({ ExchangeCards: this.getSlotCards() });
+		else this.callbacks.act({ UndoExchange: this.player_id });
 	}
 
 	// ===== Effects =====
@@ -350,10 +352,13 @@ export class UI {
 	}
 
 	private renderExchange() {
-		const { phase, can_exchange } = this.view;
+		const { phase, can_exchange, exchange } = this.view;
 
 		const is_open = phase === "Exchange";
 		if (!is_open) this.exchange_slots.fill(undefined);
+
+		// After rejoining, only the view knows the cards. It's empty while the player is choosing.
+		for (const [i, card] of exchange.entries()) this.exchange_slots[i] = card;
 		setVisible(getEle("exchangeWindow"), is_open);
 
 		exchangeHolder.querySelectorAll(".ExchangeCard").forEach((ele, i) => {
@@ -365,8 +370,8 @@ export class UI {
 		this.hand.setHidden((card) => this.getSlotOf(card) !== -1);
 
 		const is_complete = !this.exchange_slots.includes(undefined);
-		exchangeButton.classList.toggle("Disabled", !can_exchange || !is_complete);
-		exchangeButton.textContent = can_exchange ? "Exchange" : "Waiting for the others...";
+		exchangeButton.classList.toggle("Disabled", can_exchange && !is_complete);
+		exchangeButton.textContent = can_exchange ? "Exchange" : "Undo (waiting for the others...)";
 	}
 
 	private createSlotCard(card: Card): HTMLElement {

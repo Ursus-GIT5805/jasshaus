@@ -27,6 +27,8 @@ pub enum Event {
 	Fold(usize),
 	Announce(TichuState, usize),
 	ExchangeCards(Vec<Card>),
+	/// Take the chosen cards back, as long as someone else is still choosing
+	UndoExchange(usize),
 	GiveAway(usize),
 	/// Call Grand Tichu, Tichu or nothing, and get the remaining cards
 	GetCards(usize),
@@ -509,6 +511,13 @@ impl Game {
 		self.players[plr_id].has_exchanged = true;
 	}
 
+	/// Takes back the exchanging cards of a player
+	/// This will not check if it's a legal move!
+	pub fn undo_exchange(&mut self, plr_id: PlayerID) {
+		self.players[plr_id].exchange.clear();
+		self.players[plr_id].has_exchanged = false;
+	}
+
 	/// Checks whether the given Trick (and wish) is legally playable by the plr
 	pub fn legal_to_play(
 		&self,
@@ -594,6 +603,11 @@ impl Game {
 		let is_complete = cards.len() == num_others && set.len() == num_others;
 
 		is_complete && plr.cards.contains_set(set)
+	}
+
+	/// Checks whether the given player can take back the exchanging cards
+	pub fn can_undo_exchange(&self, plr_id: PlayerID) -> bool {
+		self.phase == Phase::Exchange && self.players[plr_id].has_exchanged
 	}
 
 	pub fn has_announced(&self, plr_id: usize) -> bool {

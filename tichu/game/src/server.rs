@@ -184,6 +184,10 @@ impl ServerRoom<Event> for TichuRoom {
 			}
 
 			ExchangeCards(cards) => self.exchange(clients, cards, plr_id).await,
+			UndoExchange(_) => {
+				let event = UndoExchange(plr_id);
+				self.broadcast(clients, event, plr_id).await
+			}
 			GetCards(_) => self.get_cards(clients, plr_id).await,
 			_ => {}
 		}

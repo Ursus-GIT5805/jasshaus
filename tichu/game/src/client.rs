@@ -90,6 +90,8 @@ pub struct View {
 	pub current_player_opt: Option<usize>,
 
 	pub hand: Vec<Card>,
+	/// The cards the player committed to exchange, starting with the one for the next player
+	pub exchange: Vec<Card>,
 	/// The last played trick, it stays visible after someone won it
 	pub trick_opt: Option<Trick>,
 	pub wish_opt: Option<u8>,
@@ -226,6 +228,7 @@ impl GameClient {
 			current_player_opt: has_turn.then_some(game.current_player),
 
 			hand: self.get_hand(phase),
+			exchange: game.players[plr_id].exchange.clone(),
 			trick_opt: self.get_visible_trick(),
 			wish_opt: game.wished_number,
 
