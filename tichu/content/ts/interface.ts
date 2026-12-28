@@ -314,17 +314,36 @@ export class UI {
 			this.playSound("/sound/bark.ogg");
 		} else if ("Announced" in effect) {
 			const { plr_id, tichu } = effect.Announced;
+
+			if (tichu === "Tichu") this.playSound("/sound/tichu.mp3");
+			else if (tichu === "GrandTichu") this.playSound("/sound/grandtichu.mp3");
+
+			this.showAnnouncement(tichu, plr_id);
 			this.message(TICHU_NAMES[tichu], plr_id);
 		} else if ("Wished" in effect) {
 			const { plr_id, number } = effect.Wished;
+
 			this.message(`I wish: ${number_name(number)}`, plr_id);
 		} else if ("ReceivedDragon" in effect) {
-			this.message("I received the dragon!", effect.ReceivedDragon.plr_id);
+			let plr_id = effect.ReceivedDragon.plr_id;
+
+			this.message("I received the dragon!", plr_id);
 		} else if ("ReceivedCards" in effect) {
 			for (const { plr_id, card } of effect.ReceivedCards.cards) {
 				this.players.setMessage(createCardElement(card), plr_id, 20000);
 			}
 		}
+	}
+
+	private showAnnouncement(tichu: TichuState, plr_id: PlayerID) {
+		const name = this.player_names.get(plr_id) || "???";
+		const text = `"${name}" called ${TICHU_NAMES[tichu]}`;
+
+		// The animation starts by itself once it's added
+		const ele = createEle("div", `Announcement ${tichu}`, text);
+		ele.onanimationend = () => ele.remove(); // remove element if playing
+
+		getEle("announcements").append(ele);
 	}
 
 	private message(msg: string, plr_id: PlayerID) {
