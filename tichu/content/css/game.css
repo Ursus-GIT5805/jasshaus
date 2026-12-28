@@ -257,10 +257,13 @@ body {
 	/* Keeps the order of the cards, even if one is raised */
 	position: relative;
 	min-width: 0;
+	height: var(--card-height, 10rem);
 
+	/* Fills the height of the wrapper, the width follows from the picture */
 	img {
 		display: block;
-		height: var(--card-height, auto);
+		width: auto;
+		height: 100%;
 		box-sizing: border-box;
 	}
 }

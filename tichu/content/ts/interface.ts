@@ -330,7 +330,9 @@ export class UI {
 			this.message("I received the dragon!", plr_id);
 		} else if ("ReceivedCards" in effect) {
 			for (const { plr_id, card } of effect.ReceivedCards.cards) {
-				this.players.setMessage(createCardElement(card), plr_id, 20000);
+				let ele = createCardElement(card);
+				ele.style.height = "8rem";
+				this.players.setMessage(ele, plr_id, 20000);
 			}
 		}
 	}
