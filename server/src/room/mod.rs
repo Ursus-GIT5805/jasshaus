@@ -196,29 +196,24 @@ where
 		Some((conn, id))
 	}
 
-	/// Unregister the client with the given id
+	/// Unregister the client with the given id (does nothing if it's already unregistered)
 	pub async fn unregister(&mut self, client_id: usize) {
-		let has_voted = self
-			.clients
-			.get(&client_id)
-			.map_or(false, |client| client.vote.is_some());
-
-		let pid = if let Some(client) = self.clients.get_mut(&client_id) {
-			client.close().await;
-			Some(client.player_id)
-		} else {
-			None
+		let mut client = match self.clients.remove(&client_id) {
+			Some(c) => c,
+			None => return,
 		};
-		self.clients.remove(&client_id);
 
-		if let Some(id) = pid {
-			let _ = self.game.on_leave(&mut self.clients, id).await;
-		}
+		let has_voted = client.vote.is_some();
+		client.close().await;
+
+		self.game
+			.on_leave(&mut self.clients, client.player_id)
+			.await;
+
 		self.clients
 			.send_to_all(ClientDisconnected::<E>(client_id))
 			.await;
 
-		// The remaining clients could've all voted already
 		if self.vote.is_some() && !self.clients.is_empty() {
 			self.num_votes -= has_voted as usize;
 			self.evaluate_vote().await;

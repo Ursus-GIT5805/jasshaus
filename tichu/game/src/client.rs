@@ -101,6 +101,7 @@ pub struct View {
 	/// Team IDs, starting with the best
 	pub ranking: Vec<usize>,
 
+	pub is_on_turn: bool,
 	pub can_play: bool,
 	pub can_fold: bool,
 	pub can_announce_tichu: bool,
@@ -236,6 +237,7 @@ impl GameClient {
 			teams: get_teams(game),
 			ranking: game.rank_teams(),
 
+			is_on_turn,
 			can_play: phase == ViewPhase::Playing && (is_on_turn || self.can_bomb()),
 			can_fold: game.can_fold(plr_id),
 			can_announce_tichu: game.can_announce_tichu(plr_id),

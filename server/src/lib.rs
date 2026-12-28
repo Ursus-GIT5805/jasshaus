@@ -94,12 +94,13 @@ async fn handle_room<Setting, Event, Game>(
 	Event: Clone + Serialize + for<'de> Deserialize<'de>,
 {
 	let (ws_tx, mut ws_rx) = ws.split();
-	let (conn, client_id) = room
-		.lock()
-		.await
-		.register(client, ws_tx)
-		.await
-		.expect("The room was already full!");
+
+	let registered_opt = room.lock().await.register(client, ws_tx).await;
+
+	let Some((conn, client_id)) = registered_opt else {
+		error!("Client rejected: the room is full or the name is empty!");
+		return;
+	};
 
 	debug!("Client[{}] connected!", client_id);
 

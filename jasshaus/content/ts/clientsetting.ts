@@ -5,13 +5,11 @@ const LOCALSTORAGE_KEY = "GAME_CLIENTSETTINGS";
 type Lang = "de" | "en";
 
 export function promptSettings(): ClientSetting {
-	let name = "";
+	const random_id = Math.floor(Math.random() * 10000);
+	const input = prompt("Gib einen Spitznamen ein! (Max. 16 Buchstaben)", "");
+	const name = input || `unn${random_id}`;
 
-	let res = prompt("Gib einen Spitznamen ein! (Max. 16 Buchstaben)", "");
-	if (!res) name = `unn${Math.random() % 10000}`;
-	name = name.substring(0, 16);
-
-	return new ClientSetting(name);
+	return new ClientSetting(name.substring(0, 16));
 }
 
 export class ClientSetting {
@@ -83,7 +81,11 @@ export function get_client_settings(lang: Lang = "en"): any {
 export function load_client_setting(): ClientSetting {
 	let data = get_client_settings();
 	let setting = new ClientSetting(data["name"]);
-	return Object.assign(setting, data);
+	Object.assign(setting, data);
+
+	// The server rejects empty names
+	setting.name ||= ClientSettingForm_EN.name["#default"];
+	return setting;
 }
 
 export function save_client_setting(data: any) {

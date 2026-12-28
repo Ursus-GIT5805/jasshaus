@@ -623,7 +623,7 @@ impl Game {
 		let has_announced = self.has_announced(plr_id);
 
 		let phase_condition = match self.phase {
-			Phase::Distributing => true,
+			Phase::Distributing | Phase::Exchange => true,
 			Phase::Playing => num_cards == self.cards_per_player(),
 			_ => false,
 		};

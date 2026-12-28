@@ -478,7 +478,7 @@ export class UI {
 	}
 
 	private renderDetails() {
-		const { can_play, phase, teams, must_give_away } = this.view;
+		const { can_play, is_on_turn, phase, teams, must_give_away } = this.view;
 
 		getEle("gamePhase").textContent = phase;
 		teams.forEach((team, id) => setTextOf(`points_team${id}`, `${team.points}`));
@@ -487,8 +487,7 @@ export class UI {
 		if (must_give_away) this.displayInfo("Choose an opponent to give the dragon.");
 		else setVisible(infoWindow, false);
 
-
-		setVisible(getEle("turnindicator"), can_play);
+		setVisible(getEle("turnindicator"), is_on_turn);
 	}
 
 	private renderEndWindow() {

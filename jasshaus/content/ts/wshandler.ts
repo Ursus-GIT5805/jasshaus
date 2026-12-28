@@ -57,6 +57,7 @@ export class Wshandler {
 			let data = obj[head];
 
 			if (typeof obj === "string") {
+				if ("Ping" === obj) this.Ping(data);
 				if ("QuitVote" === obj) this.QuitVote();
 				return;
 			}
@@ -71,7 +72,6 @@ export class Wshandler {
 			if ("Vote" in obj) this.HandleVote(data);
 			if ("CurrentVote" in obj) this.CurrentVote(data);
 			if ("NewVote" in obj) this.HandleNewVote(data);
-			if ("Ping" in obj) this.Ping(data);
 			if ("Event" in obj) this.Event(data);
 		};
 
