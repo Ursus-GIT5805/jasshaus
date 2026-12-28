@@ -292,7 +292,13 @@ impl GameClient {
 	fn update_table(&mut self, event: &Event) {
 		match event {
 			Event::Play(trick, ..) => {
-				self.trick_opt = Some(trick.clone());
+				// The power of a single Phoenix depends on the card below
+				let table_opt = self.game.best_trick.as_ref();
+				let power = trick.rule().played_power(trick, table_opt);
+				self.trick_opt = Some(Trick {
+					power,
+					..trick.clone()
+				});
 			}
 			Event::GiveAway(_) | Event::StartDistribution(_) => self.trick_opt = None,
 			_ => {}

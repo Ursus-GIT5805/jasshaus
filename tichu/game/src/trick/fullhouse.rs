@@ -46,4 +46,15 @@ impl TrickRule for Fullhouse {
 		let groups = fullhouse_groups(own.power, pair_card.number);
 		choose_cards(&groups, &own.cards).unwrap_or_default()
 	}
+
+	fn phoenix_number(&self, own: &Trick) -> u8 {
+		let cards = self.display_order(own);
+		let is_in_triplet = cards.iter().take(3).any(|&card| card == PHOENIX);
+		if is_in_triplet {
+			return own.power;
+		}
+
+		// In the pair, the Phoenix is always the last card
+		cards.get(3).map_or(own.power, |card| card.number)
+	}
 }

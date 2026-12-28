@@ -1,4 +1,4 @@
-use super::consecutive::{consecutive, consecutive_order};
+use super::consecutive::{consecutive, consecutive_order, consecutive_phoenix_number};
 use super::*;
 
 /// At least five consecutive cards
@@ -20,5 +20,9 @@ impl TrickRule for Street {
 
 	fn display_order(&self, own: &Trick) -> Vec<Card> {
 		consecutive_order(own, 1)
+	}
+
+	fn phoenix_number(&self, own: &Trick) -> u8 {
+		consecutive_phoenix_number(own, 1)
 	}
 }

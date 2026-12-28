@@ -49,6 +49,11 @@ pub trait TrickRule {
 		own.cards.as_vec()
 	}
 
+	/// The number the Phoenix stands for, if the trick contains it
+	fn phoenix_number(&self, own: &Trick) -> u8 {
+		own.power
+	}
+
 	/// Whether the round can't end while this trick lies on the table
 	fn must_be_won(&self) -> bool {
 		false
@@ -177,6 +182,14 @@ pub fn parse_trick(item: Vec<Card>) -> Option<Trick> {
 #[wasm_bindgen]
 pub fn get_display_cards(trick: Trick) -> Vec<Card> {
 	trick.rule().display_order(&trick)
+}
+
+/// Returns the number the Phoenix stands for, or nothing if the trick doesn't contain it.
+/// If it's played alone, it's the number of the card below.
+#[wasm_bindgen]
+pub fn get_phoenix_number(trick: Trick) -> Option<u8> {
+	let has_phoenix = trick.cards.contains(PHOENIX);
+	has_phoenix.then(|| trick.rule().phoenix_number(&trick))
 }
 
 /// Returns whether the given cardset can fulfill the wish, considering it must beat the given trick

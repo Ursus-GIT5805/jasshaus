@@ -265,6 +265,21 @@ body {
 	}
 }
 
+/* Shows what the Phoenix stands for */
+.CardLabel {
+	position: absolute;
+	left: 0;
+	bottom: 0;
+
+	padding: 0.25rem;
+	font-size: 1.5rem;
+	font-weight: bold;
+	white-space: nowrap;
+
+	color: white;
+	background-color: black;
+}
+
 .CardWrapper.NewCard img { border: 4px solid #00FF00; }
 
 /* Nothing overlaps the last visible card, so it needs its entire width */

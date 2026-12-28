@@ -34,3 +34,12 @@ pub fn consecutive_order(trick: &Trick, count: usize) -> Vec<Card> {
 	let groups = range_to_groups(trick.power..trick.power + len, count);
 	choose_cards(&groups, &trick.cards).unwrap_or_default()
 }
+
+/// The number the Phoenix replaces, determined by its position
+pub fn consecutive_phoenix_number(trick: &Trick, count: usize) -> u8 {
+	let cards = consecutive_order(trick, count);
+	let position = cards.iter().position(|&card| card == PHOENIX).unwrap_or(0);
+	let group_index = position / count;
+
+	trick.power + group_index as u8
+}
