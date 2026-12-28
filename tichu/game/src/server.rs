@@ -176,7 +176,7 @@ impl ServerRoom<Event> for TichuRoom {
 				let event = Play(trick, wish_opt, plr_id);
 				self.play(clients, event, plr_id).await
 			}
-			Pass(_) => self.play(clients, Pass(plr_id), plr_id).await,
+			Fold(_) => self.play(clients, Fold(plr_id), plr_id).await,
 			GiveAway(target) => self.play(clients, GiveAway(target), plr_id).await,
 			Announce(tichu, _) => {
 				let event = Announce(tichu, plr_id);

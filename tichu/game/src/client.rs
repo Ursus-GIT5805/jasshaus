@@ -70,7 +70,7 @@ pub struct PlayerView {
 	/// The others wait for a decision of this player
 	pub is_deciding: bool,
 	pub is_finished: bool,
-	pub has_passed: bool,
+	pub has_folded: bool,
 	pub has_best_trick: bool,
 }
 
@@ -100,7 +100,7 @@ pub struct View {
 	pub ranking: Vec<usize>,
 
 	pub can_play: bool,
-	pub can_pass: bool,
+	pub can_fold: bool,
 	pub can_announce_tichu: bool,
 	pub can_announce_grand_tichu: bool,
 	/// The player has to call Grand Tichu, Tichu or nothing
@@ -132,7 +132,6 @@ pub struct GameClient {
 	status: Status,
 
 	trick_opt: Option<Trick>,
-	/// Players who passed on the current trick
 	finished_opt: Option<FinishedRound>,
 }
 
@@ -152,7 +151,7 @@ impl GameClient {
 	/// Handle an event from the server
 	pub fn handle_event(&mut self, event: Event) -> Vec<Effect> {
 		let mut effects = self.get_effects(&event);
-		let can_end_round = matches!(event, Event::Play(..) | Event::Pass(_) | Event::GiveAway(_));
+		let can_end_round = matches!(event, Event::Play(..) | Event::Fold(_) | Event::GiveAway(_));
 		let new_status_opt = match event {
 			Event::Setting(_) => Some(Status::Waiting),
 			Event::NewGame | Event::State(..) => Some(Status::Running),
@@ -235,7 +234,7 @@ impl GameClient {
 			ranking: game.rank_teams(),
 
 			can_play: phase == ViewPhase::Playing && (is_on_turn || self.can_bomb()),
-			can_pass: can_act && game.can_pass(plr_id),
+			can_fold: game.can_fold(plr_id),
 			can_announce_tichu: game.can_announce_tichu(plr_id),
 			can_announce_grand_tichu: game.can_announce_grand_tichu(plr_id),
 			can_get_cards: can_act && game.can_get_cards(plr_id),
@@ -426,7 +425,7 @@ impl GameClient {
 					},
 					is_deciding,
 					is_finished,
-					has_passed: self.game.has_passed(id),
+					has_folded: self.game.has_folded(id),
 					has_best_trick: is_visible_trick_best && game.best_player == id,
 				}
 			})

@@ -24,7 +24,7 @@ use wasm_bindgen::prelude::*;
 pub enum Event {
 	// Client <-> Server
 	Play(Trick, Option<u8>, usize),
-	Pass(usize),
+	Fold(usize),
 	Announce(TichuState, usize),
 	ExchangeCards(Vec<Card>),
 	GiveAway(usize),
@@ -369,9 +369,9 @@ impl Game {
 		self.wished_number = Some(wish);
 	}
 
-	/// Make the current player pass
+	/// Make the current player fold
 	/// This will not check for legality!
-	pub fn pass(&mut self) {
+	pub fn fold(&mut self) {
 		self.proceed_to_next_player();
 
 		if self.current_player == self.best_player {
@@ -380,7 +380,7 @@ impl Game {
 	}
 
 	/// Returns true when the given player can pass
-	pub fn can_pass(&self, plr_id: usize) -> bool {
+	pub fn can_fold(&self, plr_id: usize) -> bool {
 		if self.phase != Phase::Playing || self.current_player != plr_id {
 			return false;
 		}
@@ -693,7 +693,7 @@ impl Game {
 		finished.iter().filter(|&b| !b).count()
 	}
 
-	pub fn has_passed(&self, plr_id: PlayerID) -> bool {
+	pub fn has_folded(&self, plr_id: PlayerID) -> bool {
 		if self.best_trick.is_none() {
 			return false;
 		}

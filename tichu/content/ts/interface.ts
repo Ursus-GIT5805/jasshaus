@@ -97,7 +97,7 @@ export class UI {
 		const act = this.callbacks.act;
 
 		onclick("play", () => this.playSelected());
-		onclick("pass", () => act({ Pass: this.player_id }));
+		onclick("fold", () => act({ Fold: this.player_id }));
 		onclick("announceTichu", () => this.announce("Tichu"));
 		onclick("announceGTichu", () => this.announce("GrandTichu"));
 		onclick("cancelGTichu", () => act({ GetCards: this.player_id }));
@@ -123,7 +123,7 @@ export class UI {
 			const ele = createEle("div", "PlayerInfo");
 			ele.innerHTML = `
 				<div>Cards: <span text="num_cards${id}">0</span></div>
-				<div text="pass_info${id}"></div>
+				<div text="fold_info${id}"></div>
 				<div text="tichu_info${id}"></div>
 			`;
 			this.players.addEle(ele, id);
@@ -414,7 +414,7 @@ export class UI {
 			const classes: Record<string, boolean> = {
 				Active: plr.is_deciding,
 				Finished: plr.is_finished,
-				Passed: plr.has_passed,
+				Folded: plr.has_folded,
 				Best: plr.has_best_trick,
 				AnnouncedTichu: plr.tichu === "Tichu",
 				AnnouncedGrandTichu: plr.tichu === "GrandTichu",
@@ -426,7 +426,7 @@ export class UI {
 			}
 
 			setTextOf(`num_cards${id}`, `${plr.num_cards}`);
-			setTextOf(`pass_info${id}`, plr.has_passed ? "Passed" : "");
+			setTextOf(`fold_info${id}`, plr.has_folded ? "Folded" : "");
 			setTextOf(`tichu_info${id}`, TICHU_NAMES[plr.tichu]);
 		});
 
@@ -434,10 +434,10 @@ export class UI {
 	}
 
 	private renderButtons() {
-		const { can_play, can_pass, can_announce_tichu, can_announce_grand_tichu, can_get_cards } = this.view;
+		const { can_play, can_fold, can_announce_tichu, can_announce_grand_tichu, can_get_cards } = this.view;
 
 		setVisible(getEle("play"), can_play);
-		setVisible(getEle("pass"), can_pass);
+		setVisible(getEle("fold"), can_fold);
 		setVisible(getEle("announceTichu"), can_announce_tichu);
 		setVisible(getEle("announceGTichu"), can_announce_grand_tichu);
 		setVisible(getEle("cancelGTichu"), can_get_cards);
