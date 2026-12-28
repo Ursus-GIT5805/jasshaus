@@ -1,0 +1,32 @@
+#carpet {
+    width: min(50vw, 50vh);
+    height: min(50vw, 50vh);
+
+    background-color: #00BB00;
+
+    border-radius: 8px;
+    border-style: solid;
+    border-color: #008100;
+
+	--card-height: 10rem;
+
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+
+	> * {
+		flex-shrink: 0;
+		width: max-content;
+		max-width: 100%;
+	}
+
+	/* Older tricks only take the space of their top edge, so the next one overlaps the rest.
+	   They get even smaller if the pile doesn't fit. */
+	> :not(:last-child) {
+		flex-shrink: 1;
+		height: 2rem;
+		min-height: 0;
+		filter: brightness(60%);
+	}
+}

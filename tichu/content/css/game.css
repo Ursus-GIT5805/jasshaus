@@ -301,30 +301,6 @@ body {
 	}
 }
 
-#carpet {
-    width: min(50vw, 50vh);
-    height: min(50vw, 50vh);
-
-    background-color: #00BB00;
-
-    border-radius: 8px;
-    border-style: solid;
-    border-color: #008100;
-
-	--card-height: 10rem;
-
-	> * {
-		position: absolute;
-
-		width: max-content;
-		max-width: 100%;
-
-		left: 50%;
-		top: 50%;
-		transform: translateX(-50%) translateY(-50%);
-	}
-}
-
 .DragOver {
 	border-width: 2px;
     border-style: solid;

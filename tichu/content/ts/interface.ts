@@ -16,6 +16,7 @@ import { get_tichu_settings } from "./tichusettings.js";
 import { getEle } from "./utility.js";
 import { ClientID, PlayerID } from "./wshandler.js";
 import { CirclePlayer } from "./players.js";
+import { Carpet } from "./carpet.js";
 
 const exchangeHolder = getEle("exchangeHolder");
 const exchangeButton = getEle("exchange");
@@ -25,6 +26,9 @@ const infoWindow = getEle("infoWindow");
 
 /// How long the explosion is displayed in ms, it fades out in the second half
 const EXPLOSION_DURATION = 2000;
+
+/// How long the cards stay on the carpet after a turn in ms
+const CARPET_DELAY = 2000;
 
 const TICHU_NAMES: Record<TichuState, string> = {
 	None: "",
@@ -60,6 +64,7 @@ export class UI {
 	view!: View;
 
 	hand: Hand<Card>;
+	carpet = new Carpet(getEle("carpet"));
 	players = new CirclePlayer();
 	player_names = new Map<PlayerID, string>();
 
@@ -396,10 +401,13 @@ export class UI {
 	}
 
 	private renderTable() {
-		const { trick_opt, wish_opt } = this.view;
+		const { trick_opt, wish_opt, players } = this.view;
 
-		const tricks = trick_opt ? [trick_to_ele(trick_opt)] : [];
-		getEle("carpet").replaceChildren(...tricks);
+		this.carpet.update(trick_opt ?? undefined);
+
+		// Without a best trick, someone has won the cards
+		const has_ended = !players.some((plr) => plr.has_best_trick);
+		if (has_ended) this.carpet.clean_after(CARPET_DELAY);
 
 		const wish_name = typeof wish_opt === "number" ? number_name(wish_opt) : "";
 		setTextOf("wish_number", wish_name)
