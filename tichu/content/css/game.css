@@ -417,6 +417,8 @@ body > .PlayerMSG {
 	flex-direction: column;
 
 	text-align: center;
+
+	z-index: 999;
 }
 
 #explosion {
