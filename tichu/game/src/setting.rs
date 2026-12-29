@@ -13,8 +13,22 @@ use crate::{
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, HtmlForm)]
+#[non_exhaustive]
 pub enum EndCondition {
 	Points(i32),
+	Rounds(usize),
+}
+
+#[derive(Tsify)]
+#[tsify(into_wasm_abi, from_wasm_abi)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, HtmlForm)]
+#[non_exhaustive]
+pub enum TeamChoosing {
+	#[Form("#name": "No teams")]
+	None,
+	#[Form("#name": "Periodic")]
+	#[Form("#desc": "Player 1 in Team 1, ... Player n in Team n, Player n+1 in Team 1")]
+	Periodic(usize),
 }
 
 #[derive(Tsify)]
@@ -25,6 +39,10 @@ pub struct Setting {
 	#[Form("#name": "Number of players")]
 	#[Form("#desc": "4 players form two teams, otherwise everyone plays alone and without the Dog")]
 	pub num_players: usize,
+
+	#[Form("#name": "Team Choosing")]
+	#[Form("#desc": "Decides how the teams are determined")]
+	pub team_choosing: TeamChoosing,
 
 	// How does the game end?
 	#[Form("#name": "Ending condition")]
@@ -44,6 +62,7 @@ pub struct Setting {
 	#[Form("#name": "Tichu points")]
 	#[Form("#desc": "Points gained/lost for announcing Tichu")]
 	pub tichu_points: i32,
+
 	// Points to gain (or lose) on Grand Tichu
 	#[Form("#name": "Grand Tichu points")]
 	#[Form("#desc": "Points gained/lost for announcing Grand Tichu")]
@@ -62,10 +81,22 @@ pub enum SettingError {
 
 	#[error("Players receive less cards than needed to decide Grand Tichu")]
 	TooManyGTCards,
+
+	#[error("The team choosing is ")]
+	InvalidTeams,
 }
 
 impl Setting {
 	pub fn is_legal(&self) -> Result<(), SettingError> {
+		match self.team_choosing {
+			TeamChoosing::Periodic(c) => {
+				if c <= 1 || self.num_players % c != 0 {
+					return Err(SettingError::InvalidTeams);
+				}
+			}
+			_ => {}
+		}
+
 		// Everyone needs an opponent and at least one card
 		if self.num_players < 2 || self.cards_per_player() == 0 {
 			return Err(SettingError::WrongNumberOfPlayers);
@@ -80,14 +111,13 @@ impl Setting {
 
 	/// Only 4 players form teams, otherwise everyone plays alone (e.g. Trichu)
 	pub fn has_teams(&self) -> bool {
-		self.num_players == 4
+		self.num_teams() != self.num_players
 	}
 
 	pub fn num_teams(&self) -> usize {
-		if self.has_teams() {
-			2
-		} else {
-			self.num_players
+		match self.team_choosing {
+			TeamChoosing::None => self.num_players,
+			TeamChoosing::Periodic(c) => c,
 		}
 	}
 

@@ -35,6 +35,7 @@ pub fn get_presets() -> Vec<Preset> {
 pub fn setting_classic() -> Setting {
 	Setting {
 		num_players: 4,
+		team_choosing: TeamChoosing::Periodic(2),
 		end_condition: EndCondition::Points(1000),
 		num_cards_gt: 8,
 		skip_exchange: false,
@@ -56,6 +57,7 @@ pub fn setting_short() -> Setting {
 pub fn setting_trichu() -> Setting {
 	Setting {
 		num_players: 3,
+		team_choosing: TeamChoosing::None,
 		..setting_classic()
 	}
 }

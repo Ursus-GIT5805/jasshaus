@@ -138,7 +138,9 @@ export class UI {
 	/// Create everything that only depends on the setting
 	setup(setting: Setting, view: View) {
 		this.view = view;
-		getEle("goal").textContent = `Tichu ${setting.end_condition.Points}`;
+		const end = setting.end_condition;
+		const goal = "Points" in end ? `${end.Points}` : `${end.Rounds} rounds`;
+		getEle("goal").textContent = `Tichu ${goal}`;
 
 		this.setupTeams();
 		this.setupPlayerInfo();

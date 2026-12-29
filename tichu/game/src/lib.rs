@@ -56,6 +56,7 @@ pub enum Event {
 pub enum TichuState {
 	None,
 	Tichu,
+	// MidTichu,
 	GrandTichu,
 	// HugeTichu,
 }
@@ -155,6 +156,7 @@ pub struct Game {
 
 	pub players: Vec<Player>,
 	pub teams: Vec<Team>,
+	pub round_index: usize,
 }
 
 #[derive(Tsify)]
@@ -179,8 +181,14 @@ pub enum GameError {
 impl Game {
 	pub fn new(setting: Setting) -> Self {
 		let num_teams = setting.num_teams();
+		let teamid_of = |plr_id: PlayerID| match setting.team_choosing {
+			TeamChoosing::None => plr_id,
+			TeamChoosing::Periodic(n) => plr_id % n,
+		};
+
 		let players = (0..setting.num_players)
-			.map(|i| Player::new(i % num_teams))
+			.map(teamid_of)
+			.map(Player::new)
 			.collect();
 
 		Self {
@@ -198,7 +206,22 @@ impl Game {
 
 			players,
 			teams: vec![Team::default(); num_teams],
+			round_index: 0,
 		}
+	}
+
+	pub fn clear_turn_data(&mut self) {
+		self.best_trick = None;
+		self.played_cards.clear();
+	}
+
+	pub fn clear_round_data(&mut self) {
+		self.clear_turn_data();
+
+		self.hidden_cards.clear();
+		self.phase = Phase::Distributing;
+		self.first_finished = None;
+		self.wished_number = None;
 	}
 
 	/// Start a new round, where everyone has the cards to decide Grand Tichu.
@@ -209,12 +232,7 @@ impl Game {
 			plr.num_cards = self.setting.num_cards_gt;
 		}
 
-		self.best_trick = None;
-		self.wished_number = None;
-		self.played_cards.clear();
-		self.hidden_cards.clear();
-		self.phase = Phase::Distributing;
-		self.first_finished = None;
+		self.clear_round_data();
 	}
 
 	/// Start exchanging cards
@@ -273,6 +291,8 @@ impl Game {
 			let points = plr.won_cards.count_points();
 			self.teams[team_id].points += points;
 		}
+
+		self.round_index += 1;
 	}
 
 	/// Return the next player in the player's team
@@ -754,6 +774,7 @@ impl Game {
 
 				points <= mx && num_best == 1
 			}
+			EndCondition::Rounds(n) => self.round_index >= n,
 		}
 	}
 
