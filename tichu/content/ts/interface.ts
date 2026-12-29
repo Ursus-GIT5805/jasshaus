@@ -314,8 +314,8 @@ export class UI {
 			this.playSound("/sound/boom.mp3");
 		} else if (effect === "Dog") {
 			this.playSound("/sound/bark.ogg");
-		} else if ("Announced" in effect) {
-			const { plr_id, tichu } = effect.Announced;
+		} else if ("Called" in effect) {
+			const { plr_id, tichu } = effect.Called;
 
 			if (tichu === "Tichu") this.playSound("/sound/tichu.mp3");
 			else if (tichu === "GrandTichu") this.playSound("/sound/grandtichu.mp3");

@@ -41,7 +41,7 @@ pub enum Effect {
 	/// Someone played a bomb
 	Bomb,
 	Dog,
-	Announced {
+	Called {
 		plr_id: usize,
 		tichu: TichuState,
 	},
@@ -264,7 +264,7 @@ impl GameClient {
 			Event::Play(trick, ..) if trick.is_bomb() => Effect::Bomb,
 			Event::Play(trick, ..) if trick.kind == TrickKind::Dog => Effect::Dog,
 			Event::GetCards(id) => Effect::GotCards { plr_id: *id },
-			Event::Call(tichu, plr_id) => Effect::Announced {
+			Event::Call(tichu, plr_id) => Effect::Called {
 				plr_id: *plr_id,
 				tichu: *tichu,
 			},
@@ -423,11 +423,7 @@ impl GameClient {
 
 				PlayerView {
 					num_cards: plr.num_cards,
-					tichu: if is_finished {
-						TichuState::None
-					} else {
-						plr.tichu
-					},
+					tichu: plr.tichu,
 					is_deciding,
 					is_finished,
 					has_folded: self.game.has_folded(id),
