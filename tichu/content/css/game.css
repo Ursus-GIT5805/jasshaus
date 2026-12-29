@@ -150,6 +150,12 @@ body {
 	left: 10vw;
 }
 
+.ButtonRow.Center {
+	left: 50vw;
+	transform: translateX(-50%);
+	flex-direction: column;
+}
+
 .ButtonRow.Right {
 	right: 10vw;
 	flex-direction: row-reverse;

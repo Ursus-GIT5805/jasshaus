@@ -101,7 +101,7 @@ impl Setting {
 		}
 
 		match self.end_condition {
-			EndCondition::Points(p) if p > 0 => return Err(SettingError::InvalidEndCondition),
+			EndCondition::Points(p) if p <= 0 => return Err(SettingError::InvalidEndCondition),
 			EndCondition::Rounds(r) if r <= 0 => return Err(SettingError::InvalidEndCondition),
 			_ => {}
 		}
