@@ -9,15 +9,15 @@ impl Game {
 	/// Check whether the given player may send this event.
 	/// The player ID inside of the event is ignored.
 	pub fn check_event(&self, event: &Event, plr_id: PlayerID) -> Result<(), GameError> {
-		if self.is_over() {
+		if self.is_game_over() {
 			return Err(GameError::WrongTime);
 		}
 
 		let is_legal = match event {
-			Event::Play(trick, wish_opt, _) => return self.legal_to_play(trick, *wish_opt, plr_id),
+			Event::Play(trick, wish_opt, _) => return self.check_play(trick, *wish_opt, plr_id),
 			Event::Fold(_) => self.can_fold(plr_id),
 			// Grand Tichu is only announced with GetCards
-			Event::Announce(tichu, _) => self.can_announce(*tichu, plr_id),
+			Event::Call(tichu, _) => self.can_call(*tichu, plr_id),
 			Event::ExchangeCards(cards) => self.can_exchange(cards, plr_id),
 			Event::UndoExchange(_) => self.can_undo_exchange(plr_id),
 			Event::GiveAway(target) => self.can_give_away(*target, plr_id),
@@ -40,16 +40,16 @@ impl Game {
 			Event::Play(trick, wish_opt, plr_id) => {
 				self.play_trick(trick, plr_id);
 				if let Some(wish) = wish_opt {
-					self.wish(wish);
+					self.set_wish(wish);
 				}
 			}
 			Event::Fold(_) => self.fold(),
-			Event::Announce(tichu, plr_id) => self.announce(tichu, plr_id),
-			Event::GiveAway(target) => self.give_away(target),
-			Event::GetCards(plr_id) => self.get_cards(plr_id),
+			Event::Call(tichu, plr_id) => self.call(tichu, plr_id),
+			Event::GiveAway(target) => self.give_trick_to(target),
+			Event::GetCards(plr_id) => self.give_remaining_cards(plr_id),
 
 			Event::StartExchange => self.start_exchange(),
-			Event::ExchangeCards(cards) => self.exchange(cards, plr_id),
+			Event::ExchangeCards(cards) => self.set_exchange(cards, plr_id),
 			Event::DidExchange(plr_id) => self.players[plr_id].has_exchanged = true,
 			Event::UndoExchange(plr_id) => self.undo_exchange(plr_id),
 			Event::ReceiveCards(cards) => self.receive_cards(cards, plr_id),

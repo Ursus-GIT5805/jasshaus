@@ -58,6 +58,7 @@ pub fn setting_trichu() -> Setting {
 	Setting {
 		num_players: 3,
 		team_choosing: TeamChoosing::None,
+		fast_finish_points: 0,
 		..setting_classic()
 	}
 }

@@ -82,7 +82,7 @@ impl TichuRoom {
 	/// Broadcast an event which could end the round
 	async fn play(&mut self, clients: &mut ClientHandler, event: Event, plr_id: PlayerID) {
 		self.game.handle_event(event.clone(), plr_id);
-		let is_round_over = self.game.should_round_end();
+		let is_round_over = self.game.is_round_over();
 
 		// The clients need the hidden cards to count the points once the round ends
 		if is_round_over && !self.pile.is_empty() {
@@ -96,7 +96,7 @@ impl TichuRoom {
 		}
 
 		self.game.end_round();
-		if !self.game.should_game_end() {
+		if !self.game.is_goal_reached() {
 			self.start_round(clients).await;
 		}
 	}
@@ -106,12 +106,12 @@ impl TichuRoom {
 		self.game.handle_event(ExchangeCards(cards), plr_id);
 		clients.ev_send_to_all(DidExchange(plr_id)).await;
 
-		if !self.game.should_end_exchange() {
+		if !self.game.is_exchange_over() {
 			return;
 		}
 
 		let num_players = self.game.players.len();
-		let matrix = self.game.get_exchange_matrix();
+		let matrix = self.game.exchange_matrix();
 
 		for id in 0..num_players {
 			let received: Vec<Card> = (1..num_players)
@@ -121,7 +121,7 @@ impl TichuRoom {
 			clients.ev_send_to(id, ReceiveCards(received)).await;
 		}
 
-		self.game.handle_exchange();
+		self.game.apply_exchange();
 		self.start_playing(clients).await;
 	}
 
@@ -136,7 +136,7 @@ impl TichuRoom {
 		let event = GetCards(plr_id);
 		self.broadcast(clients, event, plr_id).await;
 
-		if !self.game.should_start_exchange() {
+		if !self.game.is_distribution_over() {
 			return;
 		}
 
@@ -199,8 +199,8 @@ impl ServerRoom<Event> for TichuRoom {
 			}
 			Fold(_) => self.play(clients, Fold(plr_id), plr_id).await,
 			GiveAway(target) => self.play(clients, GiveAway(target), plr_id).await,
-			Announce(tichu, _) => {
-				let event = Announce(tichu, plr_id);
+			Call(tichu, _) => {
+				let event = Call(tichu, plr_id);
 				self.broadcast(clients, event, plr_id).await
 			}
 
@@ -221,6 +221,6 @@ impl ServerRoom<Event> for TichuRoom {
 		(n, n)
 	}
 	fn should_end(&self) -> bool {
-		self.game.is_over()
+		self.game.is_game_over()
 	}
 }

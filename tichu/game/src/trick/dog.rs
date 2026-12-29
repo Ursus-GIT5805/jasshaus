@@ -14,6 +14,6 @@ impl TrickRule for Dog {
 	}
 
 	fn on_play(&self, game: &mut Game, _trick: Trick, plr_id: PlayerID) {
-		game.pass_lead_to_partner(plr_id);
+		game.pass_lead_to_teammate(plr_id);
 	}
 }

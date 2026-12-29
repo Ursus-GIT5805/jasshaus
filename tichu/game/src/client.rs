@@ -104,8 +104,8 @@ pub struct View {
 	pub is_on_turn: bool,
 	pub can_play: bool,
 	pub can_fold: bool,
-	pub can_announce_tichu: bool,
-	pub can_announce_grand_tichu: bool,
+	pub can_call_tichu: bool,
+	pub can_call_grand_tichu: bool,
 	/// The player has to call Grand Tichu, Tichu or nothing
 	pub can_get_cards: bool,
 	pub can_exchange: bool,
@@ -167,7 +167,7 @@ impl GameClient {
 		if let Some(status) = new_status_opt {
 			self.reset(status);
 		}
-		if can_end_round && self.game.should_round_end() {
+		if can_end_round && self.game.is_round_over() {
 			self.finish_round();
 			effects.push(Effect::RoundEnded);
 		}
@@ -185,7 +185,7 @@ impl GameClient {
 
 		// The server only confirms that cards were exchanged, so remember them here
 		if let Event::ExchangeCards(cards) = &action {
-			self.game.exchange(cards.clone(), self.player_id);
+			self.game.set_exchange(cards.clone(), self.player_id);
 		}
 
 		Some(action)
@@ -240,8 +240,8 @@ impl GameClient {
 			is_on_turn,
 			can_play: phase == ViewPhase::Playing && (is_on_turn || self.can_bomb()),
 			can_fold: game.can_fold(plr_id),
-			can_announce_tichu: game.can_announce_tichu(plr_id),
-			can_announce_grand_tichu: game.can_announce_grand_tichu(plr_id),
+			can_call_tichu: game.can_call_tichu(plr_id),
+			can_call_grand_tichu: game.can_call_grand_tichu(plr_id),
 			can_get_cards: can_act && game.can_get_cards(plr_id),
 			can_exchange: phase == ViewPhase::Exchange && !has_exchanged,
 			must_give_away: phase == ViewPhase::GiveAway && is_on_turn,
@@ -264,7 +264,7 @@ impl GameClient {
 			Event::Play(trick, ..) if trick.is_bomb() => Effect::Bomb,
 			Event::Play(trick, ..) if trick.kind == TrickKind::Dog => Effect::Dog,
 			Event::GetCards(id) => Effect::GotCards { plr_id: *id },
-			Event::Announce(tichu, plr_id) => Effect::Announced {
+			Event::Call(tichu, plr_id) => Effect::Announced {
 				plr_id: *plr_id,
 				tichu: *tichu,
 			},
@@ -315,7 +315,7 @@ impl GameClient {
 		self.finished_opt = None;
 
 		// After joining, the game could've already ended
-		if self.game.is_over() {
+		if self.game.is_game_over() {
 			self.status = Status::Over;
 		}
 	}
@@ -323,7 +323,7 @@ impl GameClient {
 	fn finish_round(&mut self) {
 		self.game.end_round();
 
-		if self.game.should_game_end() {
+		if self.game.is_goal_reached() {
 			self.status = Status::Over;
 		}
 
@@ -342,7 +342,7 @@ impl GameClient {
 	}
 
 	fn is_legal_trick(&self, trick: &Trick) -> bool {
-		self.game.legal_to_play(trick, None, self.player_id).is_ok()
+		self.game.check_play(trick, None, self.player_id).is_ok()
 	}
 
 	/// Bombs can also be played when the player isn't on turn
@@ -443,7 +443,7 @@ fn get_teams(game: &Game) -> Vec<TeamView> {
 		.iter()
 		.enumerate()
 		.map(|(team_id, team)| TeamView {
-			players: game.get_players_of_team(team_id),
+			players: game.players_of_team(team_id),
 			points: team.points,
 		})
 		.collect()

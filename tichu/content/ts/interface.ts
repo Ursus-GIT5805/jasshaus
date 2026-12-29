@@ -197,7 +197,7 @@ export class UI {
 
 	/// While choosing between Tichu and Grand Tichu, it also gets the remaining cards
 	private announce(tichu: TichuState) {
-		this.callbacks.act({ Announce: [tichu, this.player_id] });
+		this.callbacks.act({ Call: [tichu, this.player_id] });
 
 		if (this.view.phase === "Distributing" && this.view.can_get_cards) {
 			this.callbacks.act({ GetCards: this.player_id });
@@ -470,12 +470,12 @@ export class UI {
 	}
 
 	private renderButtons() {
-		const { can_play, can_fold, can_announce_tichu, can_announce_grand_tichu, can_get_cards } = this.view;
+		const { can_play, can_fold, can_call_tichu, can_call_grand_tichu, can_get_cards } = this.view;
 
 		setVisible(getEle("play"), can_play);
 		setVisible(getEle("fold"), can_fold);
-		setVisible(getEle("announceTichu"), can_announce_tichu);
-		setVisible(getEle("announceGTichu"), can_announce_grand_tichu);
+		setVisible(getEle("announceTichu"), can_call_tichu);
+		setVisible(getEle("announceGTichu"), can_call_grand_tichu);
 		setVisible(getEle("cancelGTichu"), can_get_cards);
 	}
 

@@ -82,8 +82,11 @@ pub enum SettingError {
 	#[error("Players receive less cards than needed to decide Grand Tichu")]
 	TooManyGTCards,
 
-	#[error("The team choosing is ")]
+	#[error("The team choosing is invalid")]
 	InvalidTeams,
+
+	#[error("The end condition is invalid")]
+	InvalidEndCondition,
 }
 
 impl Setting {
@@ -94,6 +97,12 @@ impl Setting {
 					return Err(SettingError::InvalidTeams);
 				}
 			}
+			_ => {}
+		}
+
+		match self.end_condition {
+			EndCondition::Points(p) if p > 0 => return Err(SettingError::InvalidEndCondition),
+			EndCondition::Rounds(r) if r <= 0 => return Err(SettingError::InvalidEndCondition),
 			_ => {}
 		}
 

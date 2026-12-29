@@ -62,7 +62,7 @@ pub trait TrickRule {
 	/// Called when the trick is played, after the cards left the player's hand
 	fn on_play(&self, game: &mut Game, trick: Trick, _plr_id: PlayerID) {
 		game.best_trick = Some(trick);
-		game.proceed_to_next_player();
+		game.advance_player();
 	}
 
 	/// Called when nobody has beaten the trick
