@@ -6,31 +6,6 @@
 use crate::*;
 
 impl Game {
-	/// Check whether the given player may do this action
-	pub fn check_action(&self, action: &Action, plr_id: PlayerID) -> Result<(), GameError> {
-		if self.is_game_over() {
-			return Err(GameError::WrongTime);
-		}
-
-		let is_legal = match action {
-			Action::Play(trick, wish_opt) => return self.check_play(trick, *wish_opt, plr_id),
-			Action::Fold => self.can_fold(plr_id),
-			Action::Call(tichu) => self.can_call(*tichu, plr_id),
-			Action::FinishDistribution => self.can_get_cards(plr_id),
-			Action::Exchange(Some(cards)) => self.is_legal_exchange(cards, plr_id),
-			// Only the server hides the cards
-			Action::Exchange(None) => false,
-			Action::UndoExchange => self.can_undo_exchange(plr_id),
-			Action::GiveAway(target) => self.can_give_away(*target, plr_id),
-		};
-
-		if is_legal {
-			Ok(())
-		} else {
-			Err(GameError::WrongTime)
-		}
-	}
-
 	/// Apply an event without checking it.
 	/// `receiver_opt` is the player who receives the event, or nothing for spectators.
 	pub fn handle_event(&mut self, event: Event, receiver_opt: Option<PlayerID>) {

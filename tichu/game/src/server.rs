@@ -5,7 +5,7 @@ use game_server::socket_message::SocketMessage;
 use async_trait::*;
 use rand::Rng;
 
-use crate::*;
+use crate::{legal::GameError, *};
 
 #[derive(Clone, Eq, PartialEq)]
 pub struct TichuRoom {
