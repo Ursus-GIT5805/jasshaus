@@ -9,14 +9,16 @@ use std::{ops::Deref, sync::Arc};
 use tokio::sync::Mutex;
 
 use async_trait::async_trait;
-use std::{collections::HashMap, marker::PhantomData};
+use std::collections::HashMap;
 
 use crate::socket_message::{SocketMessage::*, *};
 use client::*;
-use serde::*;
+use serde::{de::DeserializeOwned, *};
 
 #[async_trait]
-pub trait ServerRoom<T> {
+pub trait ServerRoom: TryFrom<<Self as ServerRoom>::Setting> + Send + 'static {
+	type Setting: Default + DeserializeOwned + Send + 'static;
+	type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
 	type Err: std::error::Error;
 
 	async fn start(&mut self, clients: &mut ClientHandler) -> Result<(), Self::Err>;
@@ -26,7 +28,7 @@ pub trait ServerRoom<T> {
 	async fn on_event(
 		&mut self,
 		clients: &mut ClientHandler,
-		event: T,
+		event: Self::Event,
 		plr_id: usize,
 	) -> Result<(), Self::Err>;
 
@@ -48,14 +50,7 @@ pub struct RoomSetting {
 	pub allow_spectators: bool,
 }
 
-pub struct Room<S, E, G>
-where
-	S: Clone,
-	E: Clone,
-	G: ServerRoom<E> + TryFrom<S>,
-{
-	_marker_s: PhantomData<S>,
-	_marker_e: PhantomData<E>,
+pub struct Room<G: ServerRoom> {
 	clients: ClientHandler,
 
 	pub setting: RoomSetting,
@@ -65,7 +60,7 @@ where
 	vote: Option<VotingType>,
 }
 
-pub type RoomRef<S, E, G> = Arc<Mutex<Room<S, E, G>>>;
+pub type RoomRef<G> = Arc<Mutex<Room<G>>>;
 
 pub struct Connection {
 	pub conn: ConnectionRef,
@@ -81,18 +76,11 @@ pub enum ConnectionError {
 	InvalidClientData,
 }
 
-impl<S, E, G> Room<S, E, G>
-where
-	S: Clone,
-	E: Clone + Serialize,
-	G: ServerRoom<E> + Send + TryFrom<S>,
-{
-	pub fn try_new(game_setting: S, setting: RoomSetting) -> Result<Self, ()> {
+impl<G: ServerRoom> Room<G> {
+	pub fn try_new(game_setting: G::Setting, setting: RoomSetting) -> Result<Self, ()> {
 		let game = G::try_from(game_setting).map_err(|_| ())?;
 
 		let res = Room {
-			_marker_s: PhantomData,
-			_marker_e: PhantomData,
 			clients: ClientHandler::default(),
 
 			game,
@@ -180,14 +168,20 @@ where
 		let (_, num_players) = self.game.get_player_bound();
 
 		self.clients
-			.send_to(client_id, PlayerID::<E>(client_id, plr_opt, num_players))
+			.send_to(
+				client_id,
+				PlayerID::<G::Event>(client_id, plr_opt, num_players),
+			)
 			.await;
 		self.clients
-			.send_to_all_except(client_id, ClientJoined::<E>(client, client_id, plr_opt))
+			.send_to_all_except(
+				client_id,
+				ClientJoined::<G::Event>(client, client_id, plr_opt),
+			)
 			.await;
 
 		self.clients
-			.send_to(client_id, JoinedClients::<E>(joined_clients))
+			.send_to(client_id, JoinedClients::<G::Event>(joined_clients))
 			.await;
 
 		if let Some(vote) = self.vote.clone() {
@@ -198,7 +192,7 @@ where
 				.map(|(i, c)| (c.vote.unwrap(), *i))
 				.collect();
 			self.clients
-				.send_to(client_id, CurrentVote::<E>(vote, votes))
+				.send_to(client_id, CurrentVote::<G::Event>(vote, votes))
 				.await;
 		}
 
@@ -238,7 +232,7 @@ where
 		}
 
 		self.clients
-			.send_to_all(ClientDisconnected::<E>(client_id))
+			.send_to_all(ClientDisconnected::<G::Event>(client_id))
 			.await;
 
 		if self.vote.is_some() && !self.clients.is_empty() {
@@ -252,13 +246,15 @@ where
 		for (_, client) in self.clients.iter_mut() {
 			client.vote = None;
 		}
-		self.clients.send_to_all(NewVote::<E>(vote)).await;
+		self.clients.send_to_all(NewVote::<G::Event>(vote)).await;
 	}
 
 	/// Quit the current vote
 	async fn quit_vote(&mut self) {
 		if let Some(_) = self.vote {
-			self.clients.send_to_all(SocketMessage::<E>::QuitVote).await;
+			self.clients
+				.send_to_all(SocketMessage::<G::Event>::QuitVote)
+				.await;
 		}
 		self.vote = None;
 	}
@@ -325,7 +321,7 @@ where
 		}
 
 		self.clients
-			.send_to_all_except(client_id, Vote::<E>(vote, client_id))
+			.send_to_all_except(client_id, Vote::<G::Event>(vote, client_id))
 			.await;
 
 		self.evaluate_vote().await;
@@ -354,7 +350,9 @@ where
 			.map(|(i, cid)| (cid, players[i]))
 			.collect();
 
-		self.clients.send_to_all(PlayerOrder::<E>(order)).await;
+		self.clients
+			.send_to_all(PlayerOrder::<G::Event>(order))
+			.await;
 		let _ = self.game.start(&mut self.clients).await;
 	}
 
@@ -370,7 +368,7 @@ where
 		self.clients.is_empty()
 	}
 
-	async fn handle_event(&mut self, ev: E, plr_id: usize) {
+	async fn handle_event(&mut self, ev: G::Event, plr_id: usize) {
 		if let Err(e) = self.game.on_event(&mut self.clients, ev, plr_id).await {
 			error!("Player [{}] Event error: {}", plr_id, e);
 			return;
@@ -381,7 +379,7 @@ where
 		}
 	}
 
-	pub async fn handle_input(&mut self, input: SocketMessage<E>, client_id: usize) {
+	pub async fn handle_input(&mut self, input: SocketMessage<G::Event>, client_id: usize) {
 		let plr_id_opt = match self.clients.get(&client_id) {
 			Some(client) => client.player_id,
 			None => return,
@@ -390,7 +388,7 @@ where
 		match (input, plr_id_opt) {
 			(ChatMessage(text, _), _) => {
 				self.clients
-					.send_to_all(ChatMessage::<E>(text, client_id))
+					.send_to_all(ChatMessage::<G::Event>(text, client_id))
 					.await;
 			}
 			// Spectators can only chat
@@ -398,12 +396,12 @@ where
 			(Event(ev), Some(plr_id)) => self.handle_event(ev, plr_id).await,
 			(RtcStart(_), _) => {
 				self.clients
-					.send_to_all_except(client_id, RtcStart::<E>(client_id))
+					.send_to_all_except(client_id, RtcStart::<G::Event>(client_id))
 					.await
 			}
 			(RtcSignaling(s, signal, recv), _) => {
 				self.clients
-					.send_to(recv, RtcSignaling::<E>(s, signal, client_id))
+					.send_to(recv, RtcSignaling::<G::Event>(s, signal, client_id))
 					.await
 			}
 			(Vote(opt, _), _) => self.handle_vote(opt, client_id).await,
@@ -434,16 +432,11 @@ pub enum ServerAnswer {
 	RoomList(Vec<RoomIndex>),
 }
 
-pub struct RoomManager<Settings, Event, Game>
-where
-	Settings: Clone + Send,
-	Event: Clone + Send,
-	Game: ServerRoom<Event> + TryFrom<Settings> + Send,
-{
+pub struct RoomManager<G: ServerRoom> {
 	#[cfg(debug_assertions)]
 	room_next: u32,
 
-	rooms: HashMap<RoomID, RoomRef<Settings, Event, Game>>,
+	rooms: HashMap<RoomID, RoomRef<G>>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -454,12 +447,7 @@ pub struct RoomIndex {
 }
 
 impl RoomIndex {
-	fn new<S, E, G>(id: String, item: &Room<S, E, G>) -> Self
-	where
-		S: Clone,
-		E: Clone,
-		G: ServerRoom<E> + TryFrom<S>,
-	{
+	fn new<G: ServerRoom>(id: String, item: &Room<G>) -> Self {
 		let names: Vec<_> = item
 			.clients
 			.iter()
@@ -474,12 +462,7 @@ impl RoomIndex {
 	}
 }
 
-impl<S, E, G> RoomManager<S, E, G>
-where
-	S: Clone + Send,
-	E: Clone + Serialize + Send,
-	G: ServerRoom<E> + TryFrom<S> + Send,
-{
+impl<G: ServerRoom> RoomManager<G> {
 	pub fn new() -> Self {
 		Self {
 			#[cfg(debug_assertions)]
@@ -490,9 +473,9 @@ where
 
 	pub fn create_room(
 		&mut self,
-		game_setting: S,
+		game_setting: G::Setting,
 		setting: RoomSetting,
-	) -> Option<(RoomID, RoomRef<S, E, G>)> {
+	) -> Option<(RoomID, RoomRef<G>)> {
 		#[cfg(debug_assertions)]
 		let id: RoomID = {
 			let id = self.room_next;
@@ -519,7 +502,7 @@ where
 		};
 
 		// Handle if rooms are
-		let room = match Room::<S, E, G>::try_new(game_setting, setting) {
+		let room = match Room::<G>::try_new(game_setting, setting) {
 			Ok(r) => r,
 			Err(_) => return None,
 		};
@@ -597,7 +580,7 @@ where
 		indices
 	}
 
-	pub fn get_room(&self, id: &RoomID) -> Option<RoomRef<S, E, G>> {
+	pub fn get_room(&self, id: &RoomID) -> Option<RoomRef<G>> {
 		match self.rooms.get(id) {
 			Some(c) => Some(c.clone()),
 			None => None,

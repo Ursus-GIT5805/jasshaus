@@ -117,7 +117,9 @@ impl JassRoom {
 	/// Start the round with the cards that were dealt before
 	async fn start_round(&mut self, clients: &mut ClientHandler) {
 		for (_, client) in clients.iter_mut() {
-			let plr_id = client.player_id;
+			let Some(plr_id) = client.player_id else {
+				continue;
+			};
 			let ev = SocketMessage::Event(NewCards(self.game.players[plr_id].hand));
 			client.send(ev).await;
 		}
@@ -196,7 +198,9 @@ impl JassRoom {
 }
 
 #[async_trait]
-impl ServerRoom<Event> for JassRoom {
+impl ServerRoom for JassRoom {
+	type Setting = Setting;
+	type Event = Event;
 	type Err = GameError;
 
 	async fn start(&mut self, clients: &mut ClientHandler) -> Result<(), Self::Err> {

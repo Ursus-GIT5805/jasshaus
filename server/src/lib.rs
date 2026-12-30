@@ -1,4 +1,3 @@
-use serde::*;
 use socket_message::{ClientData, SocketMessage};
 use std::marker::Send;
 use std::{future::Future, pin::Pin, sync::Arc};
@@ -26,17 +25,13 @@ pub mod socket_message;
 
 use room::*;
 
-type RoomHandlerRef<S, E, G> = Arc<Mutex<RoomManager<S, E, G>>>;
+type RoomHandlerRef<G> = Arc<Mutex<RoomManager<G>>>;
 
-async fn handle_ws_connection<S, E, G>(
+async fn handle_ws_connection<G: ServerRoom>(
 	mut ws: WebSocket,
 	id: String,
-	rooms: RoomHandlerRef<S, E, G>,
-) where
-	S: Default + Clone + Send + 'static,
-	E: Clone + Send + Serialize + for<'de> Deserialize<'de>,
-	G: ServerRoom<E> + Send + TryFrom<S>,
-{
+	rooms: RoomHandlerRef<G>,
+) {
 	let client = {
 		let timeout = tokio::time::Duration::from_secs(2);
 
@@ -49,7 +44,7 @@ async fn handle_ws_connection<S, E, G>(
 
 		match packet {
 			Message::Text(text) => {
-				let msg: SocketMessage<E> =
+				let msg: SocketMessage<G::Event> =
 					serde_json::from_str(text.as_str()).expect("Error on handshake!");
 
 				match msg {
@@ -84,15 +79,7 @@ async fn handle_ws_connection<S, E, G>(
 	handler.maintain_room(&room_id).await;
 }
 
-async fn handle_room<Setting, Event, Game>(
-	ws: WebSocket,
-	client: ClientData,
-	room: RoomRef<Setting, Event, Game>,
-) where
-	Setting: Default + Clone + Send + 'static,
-	Game: ServerRoom<Event> + Send + TryFrom<Setting>,
-	Event: Clone + Serialize + for<'de> Deserialize<'de>,
-{
+async fn handle_room<G: ServerRoom>(ws: WebSocket, client: ClientData, room: RoomRef<G>) {
 	let (ws_tx, mut ws_rx) = ws.split();
 
 	let registered_opt = room.lock().await.register(client, ws_tx).await;
@@ -167,13 +154,8 @@ impl<'a> Server<'a> {
 		self
 	}
 
-	pub async fn build<S, E, G>(self)
-	where
-		S: Default + Clone + for<'de> Deserialize<'de> + Send + 'static,
-		E: Clone + Serialize + for<'de> Deserialize<'de> + Send + 'static,
-		G: ServerRoom<E> + Send + 'static + TryFrom<S>,
-	{
-		let mut rooms = RoomManager::<S, E, G>::new();
+	pub async fn build<G: ServerRoom>(self) {
+		let mut rooms = RoomManager::<G>::new();
 
 		if cfg!(debug_assertions) {
 			let setting = RoomSetting {
@@ -181,7 +163,7 @@ impl<'a> Server<'a> {
 				password: None,
 				allow_spectators: true,
 			};
-			rooms.create_room(S::default(), setting);
+			rooms.create_room(G::Setting::default(), setting);
 		}
 
 		let roomsref = Arc::from(Mutex::from(rooms));
@@ -196,7 +178,7 @@ impl<'a> Server<'a> {
 				post(|req: String| async move {
 					let mut rooms = post_binding.lock().await;
 
-					let game_setting: S = match serde_json::from_str(req.as_str()) {
+					let game_setting: G::Setting =match serde_json::from_str(req.as_str()) {
 						Ok(msg) => msg,
 						Err(_) => {
 							return Response::builder()

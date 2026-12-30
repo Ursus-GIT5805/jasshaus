@@ -204,7 +204,9 @@ impl TichuRoom {
 }
 
 #[async_trait]
-impl ServerRoom<Event> for TichuRoom {
+impl ServerRoom for TichuRoom {
+	type Setting = Setting;
+	type Event = Event;
 	type Err = GameError;
 
 	async fn start(&mut self, clients: &mut ClientHandler) -> Result<(), Self::Err> {
