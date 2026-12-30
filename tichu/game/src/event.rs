@@ -32,8 +32,8 @@ impl Game {
 	}
 
 	/// Apply an event without checking it.
-	/// `plr_id` is the player who receives the event.
-	pub fn handle_event(&mut self, event: Event, plr_id: PlayerID) {
+	/// `receiver_opt` is the player who receives the event, or nothing for spectators.
+	pub fn handle_event(&mut self, event: Event, receiver_opt: Option<PlayerID>) {
 		match event {
 			Event::Action(action, actor_id) => self.handle_action(action, actor_id),
 
@@ -44,19 +44,35 @@ impl Game {
 				self.current_player = start_player;
 			}
 
-			Event::AddCards(cards) => self.add_cards(cards, plr_id),
+			Event::SetCards(cards, plr_id) => {
+				self.players[plr_id].num_cards = cards.len();
+				self.players[plr_id].cards = cards;
+				self.players[plr_id].exchange.clear();
+			}
+			Event::AddCards(cards) => {
+				if let Some(plr_id) = receiver_opt {
+					self.add_cards(cards, plr_id);
+				}
+			}
 			Event::AddCardsPrivate(num_cards, owner_id) => {
 				self.players[owner_id].num_cards += num_cards
 			}
-			Event::ExchangeCardsReceived(cards) => self.receive_cards(cards, plr_id),
+			Event::ExchangeCardsReceived(cards) => {
+				if let Some(plr_id) = receiver_opt {
+					self.receive_cards(cards, plr_id);
+				}
+			}
 			Event::HiddenCards(cards) => self.hidden_cards = cards,
 
 			Event::NewGame => *self = Game::new(self.setting.clone()),
 			Event::Setting(setting) => *self = Game::new(setting),
 			Event::State(game, cards, exchange) => {
 				*self = game;
-				self.players[plr_id].cards = cards;
-				self.players[plr_id].exchange = exchange;
+				// For spectators, the game already contains all hands
+				if let Some(plr_id) = receiver_opt {
+					self.players[plr_id].cards = cards;
+					self.players[plr_id].exchange = exchange;
+				}
 			}
 		}
 	}

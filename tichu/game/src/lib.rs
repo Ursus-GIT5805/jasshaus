@@ -53,6 +53,9 @@ pub enum Event {
 	/// Only the server knows who has the One
 	StartPlaying(PlayerID),
 
+    /// Player has now these cards
+	SetCards(Cardset, PlayerID),
+
 	/// The receiver gets these cards
 	AddCards(Cardset),
 	/// Another player gets this many cards
@@ -97,6 +100,7 @@ pub struct Game {
 	pub wished_number: Option<u8>,
 	best_trick: Option<Trick>,
 	played_cards: Cardset,
+
 	/// The cards nobody received. It's empty until the round ends.
 	hidden_cards: Cardset,
 

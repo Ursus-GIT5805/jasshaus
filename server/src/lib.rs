@@ -97,10 +97,15 @@ async fn handle_room<Setting, Event, Game>(
 
 	let registered_opt = room.lock().await.register(client, ws_tx).await;
 
-	let Some((conn, client_id)) = registered_opt else {
-		error!("Client rejected: the room is full or the name is empty!");
-		return;
+	let connection = match registered_opt {
+		Ok(conn) => conn,
+		Err(e) => {
+			error!("Client rejected: {}", e);
+			return;
+		}
 	};
+
+	let Connection { conn, client_id } = connection;
 
 	debug!("Client[{}] connected!", client_id);
 
@@ -171,7 +176,12 @@ impl<'a> Server<'a> {
 		let mut rooms = RoomManager::<S, E, G>::new();
 
 		if cfg!(debug_assertions) {
-			rooms.create_room(S::default(), RoomSetting { public: true });
+			let setting = RoomSetting {
+				public: true,
+				password: None,
+				allow_spectators: true,
+			};
+			rooms.create_room(S::default(), setting);
 		}
 
 		let roomsref = Arc::from(Mutex::from(rooms));
@@ -196,7 +206,11 @@ impl<'a> Server<'a> {
 						}
 					};
 
-					let room_setting = RoomSetting { public: true };
+					let room_setting = RoomSetting {
+						public: true,
+						password: None,
+						allow_spectators: true,
+					};
 
 					let res = rooms.create_room(game_setting, room_setting);
 

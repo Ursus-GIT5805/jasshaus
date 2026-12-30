@@ -6,6 +6,12 @@ pub struct ClientData {
 	pub name: String,
 }
 
+impl ClientData {
+	pub fn is_legal(&self) -> bool {
+		!self.name.is_empty()
+	}
+}
+
 #[derive(Clone, PartialEq, std::fmt::Debug, Serialize, Deserialize)]
 pub enum RTCSignal {
 	Offer,
@@ -37,11 +43,11 @@ pub enum SocketMessage<T> {
 
 	Introduction(ClientData),
 
-	ClientJoined(ClientData, usize, usize),
+	ClientJoined(ClientData, usize, Option<usize>),
 	ClientDisconnected(usize),
-	JoinedClients(Vec<(ClientData, usize, usize)>),
+	JoinedClients(Vec<(ClientData, usize, Option<usize>)>),
 
-	PlayerID(usize, usize, usize),
+	PlayerID(usize, Option<usize>, usize),
 	ChatMessage(String, usize),
 
 	PlayerOrder(Vec<(usize, usize)>),

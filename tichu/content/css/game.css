@@ -422,6 +422,21 @@ body > .PlayerMSG {
 	padding: 0.2rem;
 }
 
+/* The cards of a player, only visible for spectators */
+.OpenHand {
+	--card-height: 5rem;
+
+	display: flex;
+	justify-content: center;
+
+	/* Cards the player has chosen to exchange */
+	.Exchanged img { border: 4px solid #DA614C; }
+}
+
+.PlayerContainer:has(.OpenHand:not(:empty)) {
+	max-width: 18rem;
+}
+
 #settingsWindow {
 	flex-direction: column;
 

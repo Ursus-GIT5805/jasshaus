@@ -44,6 +44,7 @@ export class Carpet<Card> {
 
 		this.container.ondragover = (e) => e.preventDefault();
 		this.container.ondrop = (e) => {
+			e.preventDefault(); // Firefox could open the image of the card
 			this.container.classList.remove("DragOver");
 
 			let data = e.dataTransfer?.getData("card");

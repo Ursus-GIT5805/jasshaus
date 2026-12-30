@@ -99,7 +99,9 @@ class VoteManager {
 }
 
 export class VoteHandler {
+	/// Only counts the players, since spectators can't vote
 	num_clients: number = 1;
+	is_spectating: boolean = false;
 	container: HTMLElement;
 
 	vote?: VoteManager = undefined;
@@ -110,6 +112,12 @@ export class VoteHandler {
 		else this.container = document.body;
 
 		this.callback = callback;
+	}
+
+	/// Only display the votes of the others
+	spectate() {
+		this.is_spectating = true;
+		this.num_clients = 0;
 	}
 
 	onclient() {
@@ -133,6 +141,7 @@ export class VoteHandler {
 		if (type == "Revanche") opts = ["Ja", "Nein"];
 
 		this.vote = new VoteManager(type, this.num_clients, opts, document.body, this.callback);
+		if (this.is_spectating) this.vote.ele.style.pointerEvents = "none";
 	}
 
 	onvotequit() {

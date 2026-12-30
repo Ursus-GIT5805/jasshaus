@@ -1,6 +1,6 @@
 import { ClientSetting } from "./clientsetting.js";
 import { Client, PeerHandler } from "./comm.js";
-import { PlayerID, ClientID, ClientData } from "./wshandler.js";
+import { OptPlayerID, ClientID, ClientData } from "./wshandler.js";
 
 export class CommClientData {
 	muted: boolean = false;
@@ -24,7 +24,7 @@ export class CommHandler extends PeerHandler<CommClientData> {
 		this.setting = setting;
 	}
 
-	set(id: ClientID, name: string, player_id: PlayerID) {
+	set(id: ClientID, name: string, player_id: OptPlayerID) {
 		let client = new Client<CommClientData>(name, player_id);
 		client.data = new CommClientData();
 		this.clients.set(id, client);
@@ -179,12 +179,12 @@ export class CommHandler extends PeerHandler<CommClientData> {
 
 	// ---
 
-	oninit(client: ClientID, plr: PlayerID) {
+	oninit(client: ClientID, plr: OptPlayerID) {
 		this.own_id = client;
 		this.set(client, this.setting.name, plr);
 	}
 
-	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {
+	onclient(data: ClientData, client_id: ClientID, player_id: OptPlayerID) {
 		super.onclient(data, client_id, player_id);
 
 		if (this.chat) {
@@ -248,7 +248,8 @@ export class CommHandler extends PeerHandler<CommClientData> {
 		if (client === undefined) return;
 
 		let name = client.name || "???";
-		let text = `[${name}]: ${msg}`;
+		let role = client.player_id === undefined ? " (spectator)" : "";
+		let text = `[${name}${role}]: ${msg}`;
 
 		this.chatMessage(MessageType.Normal, text);
 	}

@@ -6,7 +6,9 @@ import {
 	Effect,
 	get_card_id,
 	get_display_cards,
+	PlayerView,
 	Setting,
+	TeamView,
 	TichuState,
 	Trick,
 	View,
@@ -14,7 +16,7 @@ import {
 import { createEle, setTextOf, setVisible } from "./dom.js";
 import { get_tichu_settings } from "./tichusettings.js";
 import { getEle } from "./utility.js";
-import { ClientID, PlayerID } from "./wshandler.js";
+import { ClientID, OptPlayerID, PlayerID } from "./wshandler.js";
 import { CirclePlayer } from "./players.js";
 import { Carpet } from "./carpet.js";
 
@@ -56,7 +58,7 @@ function get_dragged_card(e: DragEvent): undefined | Card {
 
 /// Displays the view of the GameClient. It doesn't know any rules.
 export class UI {
-	player_id: PlayerID = 0;
+	player_id: OptPlayerID = undefined;
 	callbacks: UICallbacks;
 
 	/// Set by setup() and render(), nothing is displayed before that
@@ -119,7 +121,7 @@ export class UI {
 		addButton("No wish", undefined);
 	}
 
-	oninit(client_id: ClientID, player_id: PlayerID, num_players: number) {
+	oninit(client_id: ClientID, player_id: OptPlayerID, num_players: number) {
 		this.player_id = player_id;
 		this.players.oninit(client_id, player_id, num_players);
 
@@ -129,6 +131,7 @@ export class UI {
 				<div>Cards: <span text="num_cards${id}">0</span></div>
 				<div text="fold_info${id}"></div>
 				<div text="tichu_info${id}"></div>
+				<div class="OpenHand" id="open_hand${id}"></div>
 			`;
 			this.players.addEle(ele, id);
 		}
@@ -175,12 +178,15 @@ export class UI {
 
 	/// Create a slot for each other player
 	private setupExchangeSlots() {
+		const own_id = this.player_id;
+		if (own_id === undefined) return;
+
 		const num_players = this.view.players.length;
 		this.exchange_slots = this.view.players.slice(1).map(() => undefined);
 
 		const eles = this.exchange_slots.map((_, i) => {
 			const name = createEle("div");
-			name.setAttribute("text", `player${(this.player_id + i + 1) % num_players}`);
+			name.setAttribute("text", `player${(own_id + i + 1) % num_players}`);
 
 			const ele = createEle("div", "ExchangeSlot");
 			ele.append(createEle("div", "ExchangeCard"), name);
@@ -376,7 +382,7 @@ export class UI {
 	private renderExchange() {
 		const { phase, can_exchange, exchange } = this.view;
 
-		const is_open = phase === "Exchange";
+		const is_open = phase === "Exchange" && this.player_id !== undefined;
 		if (!is_open) this.exchange_slots.fill(undefined);
 
 		// After rejoining, only the view knows the cards. It's empty while the player is choosing.
@@ -441,9 +447,23 @@ export class UI {
 		setTextOf("wish_number", wish_name)
 	}
 
+	private isOwnTeam(team: TeamView): boolean {
+		return this.player_id !== undefined && team.players.includes(this.player_id);
+	}
+
+	/// Show the cards of the player, if they're known
+	private renderOpenHand(plr: PlayerView, plr_id: PlayerID) {
+		const cards = plr.hand.map((card) => createCardElement(card));
+		const exchanged = plr.exchange.map((card) => createCardElement(card));
+		for (const ele of exchanged) ele.classList.add("Exchanged");
+
+		// The own player doesn't have this element
+		document.getElementById(`open_hand${plr_id}`)?.replaceChildren(...cards, ...exchanged);
+	}
+
 	private renderPlayers() {
 		const { players, teams, current_player_opt, must_give_away } = this.view;
-		const own_team = teams.find((team) => team.players.includes(this.player_id));
+		const own_team = teams.find((team) => this.isOwnTeam(team));
 
 		players.forEach((plr, id) => {
 			const is_teammate = own_team?.players.includes(id) ?? false;
@@ -467,6 +487,8 @@ export class UI {
 
 			let tichu_name = plr.tichu !== undefined ? TICHU_NAMES[plr.tichu] : "";
 			setTextOf(`tichu_info${id}`, tichu_name);
+
+			this.renderOpenHand(plr, id);
 		});
 
 		this.players.setCurrent(current_player_opt ?? undefined);
@@ -502,11 +524,14 @@ export class UI {
 		getEle("endWindow").style.display = is_over ? "flex" : "none";
 		if (!is_over) return;
 
+		// Spectators don't have a place
+		getEle("endResult").textContent = "The game is over!";
+
 		const eles = ranking.map((team_id, i) => {
 			const place = i + 1;
 			const team = teams[team_id];
 
-			if (team.players.includes(this.player_id)) {
+			if (this.isOwnTeam(team)) {
 				getEle("endResult").textContent = `You are on place ${place}!`;
 			}
 

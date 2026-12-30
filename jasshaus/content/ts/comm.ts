@@ -2,7 +2,7 @@
   Contains classes which help for communication with other clients over RTC.
 */
 
-import { ClientData, ClientID, PlayerID } from "./wshandler.js";
+import { ClientData, ClientID, OptPlayerID, PlayerID } from "./wshandler.js";
 
 class RTC {
 	stream: MediaStream;
@@ -25,12 +25,12 @@ class RTC {
 
 export class Client<Data> {
 	name: string;
-	player_id: PlayerID;
+	player_id: OptPlayerID;
 
 	data: undefined | Data;
 	rtc: undefined | RTC = undefined;
 
-	constructor(name: string, player_id: PlayerID) {
+	constructor(name: string, player_id: OptPlayerID) {
 		this.name = name;
 		this.player_id = player_id;
 	}
@@ -69,7 +69,7 @@ export class PeerHandler<Data> {
 		return this.clients.get(id)?.data;
 	}
 
-	set(id: ClientID, name: string, player_id: PlayerID) {
+	set(id: ClientID, name: string, player_id: OptPlayerID) {
 		let client = new Client<Data>(name, player_id);
 		this.clients.set(id, client);
 	}
@@ -88,7 +88,7 @@ export class PeerHandler<Data> {
 		let out = new Map<PlayerID, string>();
 
 		for (let [_, client] of this.clients) {
-			out.set(client.player_id, client.name);
+			if (client.player_id !== undefined) out.set(client.player_id, client.name);
 		}
 
 		return out;
@@ -96,7 +96,7 @@ export class PeerHandler<Data> {
 
 	// ---
 
-	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {
+	onclient(data: ClientData, client_id: ClientID, player_id: OptPlayerID) {
 		this.set(client_id, data.name, player_id);
 	}
 

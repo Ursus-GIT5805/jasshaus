@@ -44,6 +44,8 @@ pub enum RoomState {
 
 pub struct RoomSetting {
 	pub public: bool,
+	pub password: Option<String>,
+	pub allow_spectators: bool,
 }
 
 pub struct Room<S, E, G>
@@ -60,11 +62,24 @@ where
 	game: G,
 	state: RoomState,
 
-	num_votes: usize,
 	vote: Option<VotingType>,
 }
 
 pub type RoomRef<S, E, G> = Arc<Mutex<Room<S, E, G>>>;
+
+pub struct Connection {
+	pub conn: ConnectionRef,
+	pub client_id: ClientID,
+}
+
+#[derive(thiserror::Error, Debug)]
+pub enum ConnectionError {
+	#[error("Room is full")]
+	RoomFull,
+
+	#[error("Given client data is invalid")]
+	InvalidClientData,
+}
 
 impl<S, E, G> Room<S, E, G>
 where
@@ -84,7 +99,6 @@ where
 			setting,
 			state: RoomState::Entering,
 
-			num_votes: 0,
 			vote: None,
 		};
 
@@ -122,7 +136,10 @@ where
 
 		let mut mex = vec![true; num_players];
 		for (_, client) in self.clients.iter() {
-			mex[client.player_id] = false;
+			match client.player_id {
+				Some(plr_id) => mex[plr_id] = false,
+				None => {}
+			}
 		}
 		mex.into_iter().position(|r| r)
 	}
@@ -132,20 +149,21 @@ where
 		&mut self,
 		client: ClientData,
 		ws_tx: WsWriter,
-	) -> Option<(ConnectionRef, usize)> {
-		let plr_id = match self.get_unused_player_id() {
-			Some(id) => id,
+	) -> Result<Connection, ConnectionError> {
+		if !client.is_legal() {
+			return Err(ConnectionError::InvalidClientData);
+		}
+
+		let plr_opt = match self.get_unused_player_id() {
+			Some(plr) => Some(plr),
 			None => {
 				self.check_active_clients().await;
-				match self.get_unused_player_id() {
-					Some(id) => id,
-					None => return None,
-				}
+				self.get_unused_player_id()
 			}
 		};
 
-		if client.name.is_empty() {
-			return None;
+		if !self.setting.allow_spectators && plr_opt.is_none() {
+			return Err(ConnectionError::RoomFull);
 		}
 
 		let joined_clients = self
@@ -154,18 +172,22 @@ where
 			.map(|(i, client)| (client.data.clone(), *i, client.player_id))
 			.collect();
 
-		let (conn, id) = self.clients.register(client.clone(), plr_id, ws_tx);
+		let (conn, client_id) = match self.clients.register(client.clone(), plr_opt, ws_tx) {
+			Some(data) => data,
+			None => return Err(ConnectionError::RoomFull),
+		};
+
 		let (_, num_players) = self.game.get_player_bound();
 
 		self.clients
-			.send_to(id, PlayerID::<E>(id, plr_id, num_players))
+			.send_to(client_id, PlayerID::<E>(client_id, plr_opt, num_players))
 			.await;
 		self.clients
-			.send_to_all_except(id, ClientJoined::<E>(client, id, plr_id))
+			.send_to_all_except(client_id, ClientJoined::<E>(client, client_id, plr_opt))
 			.await;
 
 		self.clients
-			.send_to(id, JoinedClients::<E>(joined_clients))
+			.send_to(client_id, JoinedClients::<E>(joined_clients))
 			.await;
 
 		if let Some(vote) = self.vote.clone() {
@@ -176,11 +198,14 @@ where
 				.map(|(i, c)| (c.vote.unwrap(), *i))
 				.collect();
 			self.clients
-				.send_to(id, CurrentVote::<E>(vote, votes))
+				.send_to(client_id, CurrentVote::<E>(vote, votes))
 				.await;
 		}
 
-		self.game.on_enter(&mut self.clients, plr_id).await;
+		match plr_opt {
+			Some(plr_id) => self.game.on_enter(&mut self.clients, plr_id).await,
+			None => {}
+		};
 
 		if self.state == RoomState::Entering {
 			let (_, up) = self.game.get_player_bound();
@@ -193,7 +218,9 @@ where
 			}
 		}
 
-		Some((conn, id))
+		let connection = Connection { conn, client_id };
+
+		Ok(connection)
 	}
 
 	/// Unregister the client with the given id (does nothing if it's already unregistered)
@@ -203,19 +230,18 @@ where
 			None => return,
 		};
 
-		let has_voted = client.vote.is_some();
 		client.close().await;
 
-		self.game
-			.on_leave(&mut self.clients, client.player_id)
-			.await;
+		match client.player_id {
+			Some(plr_id) => self.game.on_leave(&mut self.clients, plr_id).await,
+			None => {}
+		}
 
 		self.clients
 			.send_to_all(ClientDisconnected::<E>(client_id))
 			.await;
 
 		if self.vote.is_some() && !self.clients.is_empty() {
-			self.num_votes -= has_voted as usize;
 			self.evaluate_vote().await;
 		}
 	}
@@ -223,7 +249,6 @@ where
 	/// Start a new vote
 	async fn start_vote(&mut self, vote: VotingType) {
 		self.vote = Some(vote.clone());
-		self.num_votes = 0;
 		for (_, client) in self.clients.iter_mut() {
 			client.vote = None;
 		}
@@ -253,7 +278,9 @@ where
 			None => return,
 		};
 
-		if self.num_votes != self.clients.len() {
+		let num_votes = self.clients.values().filter(|c| c.has_voted()).count();
+
+		if num_votes < self.clients.num_players() {
 			return;
 		}
 
@@ -289,7 +316,7 @@ where
 	async fn handle_vote(&mut self, vote: usize, client_id: usize) {
 		match self.clients.get_mut(&client_id) {
 			Some(client) => {
-				if client.vote.is_some() {
+				if !client.can_vote() {
 					return;
 				}
 				client.vote = Some(vote);
@@ -301,7 +328,6 @@ where
 			.send_to_all_except(client_id, Vote::<E>(vote, client_id))
 			.await;
 
-		self.num_votes += 1;
 		self.evaluate_vote().await;
 	}
 
@@ -333,7 +359,11 @@ where
 	}
 
 	pub fn is_full(&self) -> bool {
-		self.clients.len() == self.game.get_player_bound().1
+		if self.setting.allow_spectators {
+			self.clients.len() == MAX_CLIENTS
+		} else {
+			self.clients.num_players() == self.game.get_player_bound().1
+		}
 	}
 
 	pub fn should_close(&self) -> bool {
@@ -352,29 +382,31 @@ where
 	}
 
 	pub async fn handle_input(&mut self, input: SocketMessage<E>, client_id: usize) {
-		let plr_id = match self.clients.get(&client_id) {
+		let plr_id_opt = match self.clients.get(&client_id) {
 			Some(client) => client.player_id,
 			None => return,
 		};
 
-		match input {
-			Event(ev) => self.handle_event(ev, plr_id).await,
-			RtcStart(_) => {
-				self.clients
-					.send_to_all_except(client_id, RtcStart::<E>(client_id))
-					.await
-			}
-			RtcSignaling(s, signal, recv) => {
-				self.clients
-					.send_to(recv, RtcSignaling::<E>(s, signal, client_id))
-					.await
-			}
-			ChatMessage(text, _) => {
+		match (input, plr_id_opt) {
+			(ChatMessage(text, _), _) => {
 				self.clients
 					.send_to_all(ChatMessage::<E>(text, client_id))
 					.await;
 			}
-			Vote(opt, _) => self.handle_vote(opt, client_id).await,
+			// Spectators can only chat
+			(_, None) => {}
+			(Event(ev), Some(plr_id)) => self.handle_event(ev, plr_id).await,
+			(RtcStart(_), _) => {
+				self.clients
+					.send_to_all_except(client_id, RtcStart::<E>(client_id))
+					.await
+			}
+			(RtcSignaling(s, signal, recv), _) => {
+				self.clients
+					.send_to(recv, RtcSignaling::<E>(s, signal, client_id))
+					.await
+			}
+			(Vote(opt, _), _) => self.handle_vote(opt, client_id).await,
 			_ => {
 				error!("Invalid header!");
 			}

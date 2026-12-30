@@ -13,8 +13,11 @@ use crate::socket_message::*;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+pub type ClientID = usize;
 pub type WsWriter = SplitSink<WebSocket, Message>;
 pub type ConnectionRef = Arc<Mutex<Connection>>;
+
+pub const MAX_CLIENTS: usize = 32;
 
 pub struct Connection {
 	pub ws: WsWriter,
@@ -63,19 +66,35 @@ impl ClientConnection for ConnectionRef {
 
 pub struct Client {
 	pub data: ClientData,
-	pub player_id: usize,
+
+	pub player_id: Option<usize>,
 	pub vote: Option<usize>,
+
 	connection: Box<dyn ClientConnection + Send>,
 }
 
 impl Client {
-	pub fn new(data: ClientData, player_id: usize, conn: ConnectionRef) -> Self {
+	pub fn new(data: ClientData, player_id: Option<usize>, conn: ConnectionRef) -> Self {
 		Client {
 			data,
+
 			player_id,
 			vote: None,
+
 			connection: Box::new(conn),
 		}
+	}
+
+	pub fn is_spectating(&self) -> bool {
+		self.player_id.is_none()
+	}
+
+	pub fn can_vote(&self) -> bool {
+		self.vote.is_none()
+	}
+
+	pub fn has_voted(&self) -> bool {
+		self.vote.is_some()
 	}
 
 	pub async fn send_msg(&mut self, data: Message) {
@@ -115,9 +134,13 @@ impl ClientHandler {
 	pub fn register(
 		&mut self,
 		client: ClientData,
-		plr_id: usize,
+		plr_id: Option<usize>,
 		ws_tx: WsWriter,
-	) -> (ConnectionRef, usize) {
+	) -> Option<(ConnectionRef, ClientID)> {
+		if self.clients.len() >= MAX_CLIENTS {
+			return None;
+		}
+
 		let id = self.client_next;
 		self.client_next += 1;
 
@@ -125,7 +148,13 @@ impl ClientHandler {
 		let client = Client::new(client, plr_id, conn.clone());
 
 		self.clients.insert(id, client);
-		(conn, id)
+
+		Some((conn, id))
+	}
+
+	/// Returns the number of clients that aren't spectating
+	pub fn num_players(&self) -> usize {
+		self.clients.values().filter(|c| !c.is_spectating()).count()
 	}
 
 	// General Sending
@@ -187,7 +216,7 @@ impl ClientHandler {
 	{
 		let ev = SocketMessage::<T>::Event(data);
 		for (_, client) in self.clients.iter_mut() {
-			if client.player_id == plr_id {
+			if Some(plr_id) == client.player_id {
 				client.send(ev).await;
 				break;
 			}
@@ -206,7 +235,7 @@ impl ClientHandler {
 		let futures = self
 			.clients
 			.iter_mut()
-			.filter(|(_, client)| client.player_id != plr_id)
+			.filter(|(_, client)| client.player_id != Some(plr_id))
 			.map(|(_, client)| client.send_msg(msg.clone()));
 
 		futures::future::join_all(futures).await;

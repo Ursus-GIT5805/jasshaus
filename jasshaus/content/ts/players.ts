@@ -1,4 +1,4 @@
-import { ClientData, ClientID, PlayerID } from "./wshandler.js";
+import { ClientData, ClientID, OptPlayerID, PlayerID } from "./wshandler.js";
 
 /// Handles the players in a "circle" around the screen
 export class CirclePlayer {
@@ -53,7 +53,10 @@ export class CirclePlayer {
 
 	// ---
 
-	oninit(client_id: ClientID, player_id: PlayerID, num_players: number) {
+	/// Spectators see everyone, so the first player sits at the bottom
+	oninit(client_id: ClientID, player_id: OptPlayerID, num_players: number) {
+		let pdown = document.createElement("div");
+		pdown.setAttribute("id", "pdown");
 		let pright = document.createElement("div");
 		pright.setAttribute("id", "pright");
 		let pup = document.createElement("div");
@@ -61,12 +64,14 @@ export class CirclePlayer {
 		let pleft = document.createElement("div");
 		pleft.setAttribute("id", "pleft");
 
+		document.body.appendChild(pdown);
 		document.body.appendChild(pright);
 		document.body.appendChild(pup);
 		document.body.appendChild(pleft);
 
-		let shift = player_id;
-		for (let i = 1; i < num_players; ++i) {
+		let shift = player_id ?? 0;
+		let start = player_id === undefined ? 0 : 1;
+		for (let i = start; i < num_players; ++i) {
 			let id = (shift + i) % num_players;
 
 			let container = document.createElement("div");
@@ -85,12 +90,13 @@ export class CirclePlayer {
 			container.appendChild(name);
 			container.appendChild(indicators);
 
-			if (i < num_players / 3) pright.appendChild(container);
+			if (i === 0) pdown.appendChild(container);
+			else if (i < num_players / 3) pright.appendChild(container);
 			else if (i < (num_players / 3) * 2) pup.appendChild(container);
 			else if (i < num_players) pleft.appendChild(container);
 		}
 
-		this.players.set(client_id, player_id);
+		if (player_id !== undefined) this.players.set(client_id, player_id);
 	}
 
 	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {

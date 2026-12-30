@@ -1,5 +1,6 @@
 use crate::setting::Setting;
 use game_server::room::{client::*, *};
+use game_server::socket_message::SocketMessage;
 
 use async_trait::*;
 use rand::Rng;
@@ -32,6 +33,40 @@ impl TryFrom<Setting> for TichuRoom {
 	}
 }
 
+// Spectators ------
+//
+// They get every public event like the players do, and additionally what's hidden from the others.
+
+async fn send_to_spectators(clients: &mut ClientHandler, event: Event) {
+	let message = SocketMessage::Event(event);
+
+	for client in clients.values_mut() {
+		if client.is_spectating() {
+			client.send(message.clone()).await;
+		}
+	}
+}
+
+impl TichuRoom {
+	/// Show the current hand of the player to the spectators
+	async fn reveal_hand(&self, clients: &mut ClientHandler, plr_id: PlayerID) {
+		let hand = self.game.players[plr_id].cards.clone();
+		send_to_spectators(clients, Event::SetCards(hand, plr_id)).await;
+	}
+
+	/// Send the whole game to a new spectator. It already contains all hands.
+	pub async fn on_spectator_enter(&self, clients: &mut ClientHandler, client_id: ClientID) {
+		let event = if self.starts > 0 {
+			Event::State(self.game.clone(), Cardset::new(), vec![])
+		} else {
+			Event::Setting(self.game.setting.clone())
+		};
+		clients
+			.send_to(client_id, SocketMessage::Event(event))
+			.await;
+	}
+}
+
 // Events ------
 
 impl TichuRoom {
@@ -53,7 +88,7 @@ impl TichuRoom {
 		rng.gen_range(0..self.game.players.len())
 	}
 
-	/// Give the player random cards. The others only get to know how many.
+	/// Give the player random cards. The other players only get to know how many.
 	async fn deal_cards(&mut self, clients: &mut ClientHandler, num: usize, plr_id: PlayerID) {
 		let cards = self.draw_cards(num);
 		let public_event = Event::AddCardsPrivate(cards.len(), plr_id);
@@ -61,6 +96,7 @@ impl TichuRoom {
 		self.game.add_cards(cards.clone(), plr_id);
 		clients.ev_send_to(plr_id, Event::AddCards(cards)).await;
 		clients.ev_send_to_all_except(plr_id, public_event).await;
+		self.reveal_hand(clients, plr_id).await;
 	}
 
 	async fn start_round(&mut self, clients: &mut ClientHandler) {
@@ -115,11 +151,12 @@ impl TichuRoom {
 	async fn exchange(&mut self, clients: &mut ClientHandler, action: Action, plr_id: PlayerID) {
 		self.game.handle_action(action.clone(), plr_id);
 
-		// The cards stay secret, so the others only get to know that they were chosen
+		// The cards stay secret, so the other players only get to know that they were chosen
 		let private_event = Event::Action(action, plr_id);
 		let public_event = Event::Action(Action::Exchange(None), plr_id);
-		clients.ev_send_to(plr_id, private_event).await;
+		clients.ev_send_to(plr_id, private_event.clone()).await;
 		clients.ev_send_to_all_except(plr_id, public_event).await;
+		send_to_spectators(clients, private_event).await;
 
 		if !self.game.is_exchange_over() {
 			return;
@@ -138,6 +175,9 @@ impl TichuRoom {
 		}
 
 		self.game.apply_exchange();
+		for id in 0..num_players {
+			self.reveal_hand(clients, id).await;
+		}
 		self.start_playing(clients).await;
 	}
 

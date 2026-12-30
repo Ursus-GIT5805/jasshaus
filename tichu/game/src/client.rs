@@ -1,4 +1,4 @@
-//! The game from the view of a single player.
+//! The game from the view of a single player, or of a spectator (who has no player ID).
 //!
 //! - `handle_event` takes an event from the server and returns the one-off effects
 //! - `view` returns everything the website has to display
@@ -72,6 +72,11 @@ pub struct PlayerView {
 	pub is_finished: bool,
 	pub has_folded: bool,
 	pub has_best_trick: bool,
+
+	/// Empty if the cards aren't known. Spectators know the cards of everyone.
+	pub hand: Vec<Card>,
+	/// The cards the player committed to exchange, which aren't in `hand`
+	pub exchange: Vec<Card>,
 }
 
 #[derive(Tsify)]
@@ -89,6 +94,7 @@ pub struct View {
 	pub phase: ViewPhase,
 	pub current_player_opt: Option<PlayerID>,
 
+	/// The own cards, always empty for spectators
 	pub hand: Vec<Card>,
 	/// The cards the player committed to exchange, starting with the one for the next player
 	pub exchange: Vec<Card>,
@@ -130,7 +136,8 @@ struct FinishedRound {
 
 #[wasm_bindgen]
 pub struct GameClient {
-	player_id: PlayerID,
+	/// Spectators don't have one
+	player_id_opt: Option<PlayerID>,
 	game: Game,
 	status: Status,
 
@@ -141,9 +148,9 @@ pub struct GameClient {
 #[wasm_bindgen]
 impl GameClient {
 	#[wasm_bindgen(constructor)]
-	pub fn new(player_id: PlayerID) -> Self {
+	pub fn new(player_id_opt: Option<PlayerID>) -> Self {
 		Self {
-			player_id,
+			player_id_opt,
 			game: Game::new(Setting::default()),
 			status: Status::Waiting,
 			trick_opt: None,
@@ -165,7 +172,7 @@ impl GameClient {
 		};
 
 		self.update_table(&event);
-		self.game.handle_event(event, self.player_id);
+		self.game.handle_event(event, self.player_id_opt);
 
 		if let Some(status) = new_status_opt {
 			self.reset(status);
@@ -184,8 +191,9 @@ impl GameClient {
 			return None;
 		}
 
-		self.game.check_action(&action, self.player_id).ok()?;
-		Some(Event::Action(action, self.player_id))
+		let plr_id = self.player_id_opt?;
+		self.game.check_action(&action, plr_id).ok()?;
+		Some(Event::Action(action, plr_id))
 	}
 
 	/// Returns the legal tricks which use exactly the given cards, starting with the strongest
@@ -214,33 +222,40 @@ impl GameClient {
 	pub fn view(&self) -> View {
 		let phase = self.get_phase();
 		let game = self.get_visible_game();
-		let plr_id = self.player_id;
+		let players = self.get_players(phase);
+		let own_view_opt = self.player_id_opt.map(|id| players[id].clone());
+		let (hand, exchange) = own_view_opt
+			.map(|plr| (plr.hand, plr.exchange))
+			.unwrap_or_default();
 
-		let can_act = self.can_act();
+		let can = |check: fn(&Game, PlayerID) -> bool| {
+			// Spectators can't do anything
+			self.player_id_opt.is_some_and(|id| check(game, id))
+		};
 		let has_turn = matches!(phase, ViewPhase::Playing | ViewPhase::GiveAway);
-		let is_on_turn = has_turn && game.current_player == plr_id;
-		let has_exchanged = game.players[plr_id].has_exchanged;
+		let is_on_turn = has_turn && self.player_id_opt == Some(game.current_player);
 
 		View {
 			phase,
 			current_player_opt: has_turn.then_some(game.current_player),
 
-			hand: self.get_hand(phase),
-			exchange: game.players[plr_id].exchange.clone(),
+			hand,
+			exchange,
 			trick_opt: self.get_visible_trick(),
 			wish_opt: game.wished_number,
 
-			players: self.get_players(phase),
+			players,
 			teams: get_teams(game),
 			ranking: game.rank_teams(),
 
 			is_on_turn,
 			can_play: phase == ViewPhase::Playing && (is_on_turn || self.can_bomb()),
-			can_fold: game.can_fold(plr_id),
-			can_call_tichu: game.can_call_tichu(plr_id),
-			can_call_grand_tichu: game.can_call_grand_tichu(plr_id),
-			can_get_cards: can_act && game.can_get_cards(plr_id),
-			can_exchange: phase == ViewPhase::Exchange && !has_exchanged,
+			can_fold: can(Game::can_fold),
+			can_call_tichu: can(Game::can_call_tichu),
+			can_call_grand_tichu: can(Game::can_call_grand_tichu),
+			can_get_cards: self.can_act() && can(Game::can_get_cards),
+			can_exchange: phase == ViewPhase::Exchange
+				&& can(|game, id| !game.players[id].has_exchanged),
 			must_give_away: phase == ViewPhase::GiveAway && is_on_turn,
 		}
 	}
@@ -265,13 +280,16 @@ impl GameClient {
 
 	/// The first card is from the next player, the second from the one after, etc.
 	fn get_received_cards(&self, cards: &[Card]) -> Vec<ReceivedCard> {
+		let Some(own_id) = self.player_id_opt else {
+			return vec![];
+		};
 		let num_players = self.game.players.len();
 
 		cards
 			.iter()
 			.enumerate()
 			.map(|(i, card)| ReceivedCard {
-				plr_id: (self.player_id + i + 1) % num_players,
+				plr_id: (own_id + i + 1) % num_players,
 				card: *card,
 			})
 			.collect()
@@ -350,12 +368,17 @@ impl GameClient {
 	}
 
 	fn is_legal_trick(&self, trick: &Trick) -> bool {
-		self.game.check_play(trick, None, self.player_id).is_ok()
+		self.player_id_opt
+			.is_some_and(|id| self.game.check_play(trick, None, id).is_ok())
 	}
 
 	/// Bombs can also be played when the player isn't on turn
 	fn can_bomb(&self) -> bool {
-		possible_tricks(&self.game.players[self.player_id].cards)
+		let Some(own_id) = self.player_id_opt else {
+			return false;
+		};
+
+		possible_tricks(&self.game.players[own_id].cards)
 			.iter()
 			.filter(|trick| trick.is_bomb())
 			.any(|trick| self.is_legal_trick(trick))
@@ -393,13 +416,12 @@ impl GameClient {
 		}
 	}
 
-	/// The hand sorted by number, with the special cards at the end
-	fn get_hand(&self, phase: ViewPhase) -> Vec<Card> {
+	/// The known hand sorted by number, with the special cards at the end
+	fn get_hand(&self, player: &Player, phase: ViewPhase) -> Vec<Card> {
 		if phase == ViewPhase::GameOver {
 			return vec![];
 		}
 
-		let player = &self.get_visible_game().players[self.player_id];
 		let mut cards = player.cards.clone();
 		// They're still in the hand until everyone has exchanged
 		for card in player.exchange.iter() {
@@ -436,6 +458,9 @@ impl GameClient {
 					is_finished,
 					has_folded: self.game.has_folded(id),
 					has_best_trick: is_visible_trick_best && game.best_player == id,
+
+					hand: self.get_hand(plr, phase),
+					exchange: plr.exchange.clone(),
 				}
 			})
 			.collect()

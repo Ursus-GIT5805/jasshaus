@@ -6,6 +6,8 @@ import { ClientSetting } from "./clientsetting";
 
 export type ClientID = number;
 export type PlayerID = number;
+/// Spectators don't have a player ID
+export type OptPlayerID = undefined | PlayerID;
 
 export type ClientData = {
 	name: string;
@@ -14,9 +16,9 @@ export type ClientData = {
 export class Wshandler {
 	socket: WebSocket;
 
-	oninit?: (client: ClientID, plr: PlayerID, num_players: number) => void;
+	oninit?: (client: ClientID, plr_opt: OptPlayerID, num_players: number) => void;
 
-	onclient?: (data: ClientData, client_id: ClientID, player_id: PlayerID) => void;
+	onclient?: (data: ClientData, client_id: ClientID, plr_opt: OptPlayerID) => void;
 	onclientleave?: (client_id: ClientID) => void;
 
 	onchatmessage?: (msg: string, client: ClientID) => void;
@@ -102,25 +104,22 @@ export class Wshandler {
 	// ===== Methods Handler =====
 
 	PlayerID(data: any) {
-		let [client_id, player_id, num_players]: [ClientID, PlayerID, number] = data;
-		this.oninit?.(client_id, player_id, num_players);
+		let [client_id, plr_opt, num_players]: [ClientID, null | PlayerID, number] = data;
+		this.oninit?.(client_id, plr_opt ?? undefined, num_players);
 	}
 
 	// -----
 
-	ClientJoined([data, client_id, player_id]: [ClientData, ClientID, PlayerID]) {
-		this.onclient?.(data, client_id, player_id);
+	ClientJoined([data, client_id, plr_opt]: [ClientData, ClientID, null | PlayerID]) {
+		this.onclient?.(data, client_id, plr_opt ?? undefined);
 	}
 
 	ClientDisconnected(client_id: number) {
 		this.onclientleave?.(client_id);
 	}
 
-	JoinedClients(list: any[]) {
-		for (let entry of list) {
-			let [data, client_id, player_id]: [ClientData, ClientID, PlayerID] = entry;
-			this.onclient?.(data, client_id, player_id);
-		}
+	JoinedClients(list: [ClientData, ClientID, null | PlayerID][]) {
+		for (let entry of list) this.ClientJoined(entry);
 	}
 
 	// -----

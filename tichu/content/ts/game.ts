@@ -3,7 +3,7 @@ import { CommHandler, MessageType } from "./chat.js";
 import { ClientSetting } from "./clientsetting.js";
 import { UI } from "./interface.js";
 import { VoteHandler } from "./voting.js";
-import { ClientData, ClientID, PlayerID, Wshandler } from "./wshandler.js";
+import { ClientData, ClientID, OptPlayerID, PlayerID, Wshandler } from "./wshandler.js";
 
 /// How long the finished round stays visible
 const ROUND_END_DELAY = 2000;
@@ -55,17 +55,21 @@ export class Main {
 
 	// ---
 
-	oninit(client_id: ClientID, player_id: PlayerID, num_players: number) {
+	oninit(client_id: ClientID, player_id: OptPlayerID, num_players: number) {
 		this.client = new GameClient(player_id);
 
 		this.comm.oninit(client_id, player_id);
 		this.ui.oninit(client_id, player_id, num_players);
-		this.ui.updateName(player_id, this.setting.name);
+
+		if (player_id === undefined) this.vote.spectate();
+		else this.ui.updateName(player_id, this.setting.name);
 	}
 
-	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {
-		this.vote.onclient();
+	onclient(data: ClientData, client_id: ClientID, player_id: OptPlayerID) {
 		this.comm.onclient(data, client_id, player_id);
+		if (player_id === undefined) return; // Spectators only appear in the chat
+
+		this.vote.onclient();
 		this.ui.players.onclient(data, client_id, player_id);
 		this.ui.updateName(player_id, data.name);
 	}
@@ -73,10 +77,12 @@ export class Main {
 	onclientleave(client_id: ClientID) {
 		let player_id = this.comm.clients.get(client_id)?.player_id;
 
-		this.vote.onclientleave(client_id);
 		this.comm.onclientleave(client_id);
+		if (player_id === undefined) return;
+
+		this.vote.onclientleave(client_id);
 		this.ui.players.onclientleave(client_id);
-		if (player_id !== undefined) this.ui.updateName(player_id, "");
+		this.ui.updateName(player_id, "");
 	}
 
 	onchatmessage(msg: string, client_id: ClientID) {
