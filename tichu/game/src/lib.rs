@@ -18,6 +18,9 @@ use setting::*;
 use team::*;
 use trick::*;
 
+#[cfg(feature = "server")]
+use rand::Rng;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tsify_next::Tsify;
@@ -359,11 +362,19 @@ impl Game {
 			plr.finished = false;
 		}
 
-		self.current_player = self
-			.players
-			.iter()
-			.position(|plr| plr.cards.contains(ONE))
-			.unwrap_or(0);
+		let owner_opt = self.players.iter().position(|plr| plr.cards.contains(ONE));
+
+		// If the One is hidden, nobody has it
+		#[cfg(feature = "server")]
+		let start_player = owner_opt.unwrap_or_else(|| {
+			let mut rng = rand::thread_rng();
+			rng.gen_range(0..self.players.len())
+		});
+
+		#[cfg(not(feature = "server"))]
+		let start_player = owner_opt.unwrap_or(0);
+
+		self.current_player = start_player;
 	}
 
 	fn add_tichu_scores(&mut self) {

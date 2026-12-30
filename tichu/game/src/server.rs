@@ -3,7 +3,6 @@ use game_server::room::{client::*, *};
 use game_server::socket_message::SocketMessage;
 
 use async_trait::*;
-use rand::Rng;
 
 use crate::{legal::GameError, *};
 
@@ -33,7 +32,7 @@ impl TryFrom<Setting> for TichuRoom {
 
 impl TichuRoom {
 	/// Apply the action and send it to everyone
-	async fn broadcast(&mut self, clients: &mut ClientHandler, action: Action, plr_id: PlayerID) {
+	async fn act(&mut self, clients: &mut ClientHandler, action: Action, plr_id: PlayerID) {
 		self.game.handle_action(action.clone(), plr_id);
 		clients.ev_send_to_all(Event::Action(action, plr_id)).await;
 	}
@@ -100,11 +99,6 @@ impl TichuRoom {
 		cards
 	}
 
-	fn get_random_player(&self) -> PlayerID {
-		let mut rng = rand::thread_rng();
-		rng.gen_range(0..self.game.players.len())
-	}
-
 	/// Give the player random cards. The other players only get to know how many.
 	async fn deal_cards(&mut self, clients: &mut ClientHandler, num: usize, plr_id: PlayerID) {
 		let cards = self.draw_cards(num);
@@ -131,12 +125,6 @@ impl TichuRoom {
 
 	async fn start_playing(&mut self, clients: &mut ClientHandler) {
 		self.game.start_playing();
-
-		// If the One is hidden, nobody has it
-		if self.pile.contains(ONE) {
-			self.game.current_player = self.get_random_player();
-		}
-
 		clients
 			.ev_send_to_all(Event::StartPlaying(self.game.current_player))
 			.await;
@@ -203,10 +191,9 @@ impl TichuRoom {
 	/// Give the player the remaining cards and tell everyone that they have decided
 	async fn finish_distribution(&mut self, clients: &mut ClientHandler, plr_id: PlayerID) {
 		let num_cards = self.game.cards_per_player() - self.game.setting.num_cards_gt;
-		self.deal_cards(clients, num_cards, plr_id).await;
 
-		let action = Action::FinishDistribution;
-		self.broadcast(clients, action, plr_id).await;
+		self.deal_cards(clients, num_cards, plr_id).await;
+		self.act(clients, Action::FinishDistribution, plr_id).await;
 
 		if !self.game.is_distribution_over() {
 			return;
@@ -216,8 +203,9 @@ impl TichuRoom {
 			self.start_playing(clients).await;
 		} else {
 			self.game.phase = Phase::Exchange;
-			let event = Event::StartPhase(Phase::Exchange);
-			clients.ev_send_to_all(event).await;
+			clients
+				.ev_send_to_all(Event::StartPhase(Phase::Exchange))
+				.await;
 		}
 	}
 }
@@ -273,7 +261,7 @@ impl ServerRoom for TichuRoom {
 			Action::Play(..) | Action::Fold | Action::GiveAway(_) => {
 				self.play(clients, action, plr_id).await
 			}
-			Action::Call(_) | Action::UndoExchange => self.broadcast(clients, action, plr_id).await,
+			Action::Call(_) | Action::UndoExchange => self.act(clients, action, plr_id).await,
 			Action::Exchange(_) => self.exchange(clients, action, plr_id).await,
 			Action::FinishDistribution => self.finish_distribution(clients, plr_id).await,
 		}
