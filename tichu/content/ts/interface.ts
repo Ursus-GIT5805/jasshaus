@@ -1,9 +1,9 @@
 import { Hand } from "./hand.js";
 import { createCardElement, number_name, trick_to_ele } from "./tichu.js";
 import {
+	Action,
 	Card,
 	Effect,
-	Event as GameEvent,
 	get_card_id,
 	get_display_cards,
 	Setting,
@@ -31,14 +31,13 @@ const EXPLOSION_DURATION = 2000;
 const CARPET_DELAY = 2000;
 
 const TICHU_NAMES: Record<TichuState, string> = {
-	None: "",
 	Tichu: "Tichu",
 	GrandTichu: "Grand Tichu",
 };
 
 export interface UICallbacks {
 	/// Try to do an action. Returns false if it's illegal.
-	act: (action: GameEvent) => boolean;
+	act: (action: Action) => boolean;
 	/// Get all tricks that can be played with exactly these cards, starting with the strongest
 	getLegalTricks: (cards: Card[]) => Trick[];
 	/// Called when a player says something about the game
@@ -102,10 +101,10 @@ export class UI {
 		const act = this.callbacks.act;
 
 		onclick("play", () => this.playSelected());
-		onclick("fold", () => act({ Fold: this.player_id }));
+		onclick("fold", () => act("Fold"));
 		onclick("announceTichu", () => this.announce("Tichu"));
 		onclick("announceGTichu", () => this.announce("GrandTichu"));
-		onclick("cancelGTichu", () => act({ GetCards: this.player_id }));
+		onclick("cancelGTichu", () => act("FinishDistribution"));
 		onclick("exchange", () => this.exchange());
 	}
 
@@ -197,10 +196,10 @@ export class UI {
 
 	/// While choosing between Tichu and Grand Tichu, it also gets the remaining cards
 	private announce(tichu: TichuState) {
-		this.callbacks.act({ Call: [tichu, this.player_id] });
+		this.callbacks.act({ Call: tichu });
 
 		if (this.view.phase === "Distributing" && this.view.can_get_cards) {
-			this.callbacks.act({ GetCards: this.player_id });
+			this.callbacks.act("FinishDistribution");
 		}
 	}
 
@@ -235,7 +234,7 @@ export class UI {
 			this.wish_trick = trick;
 			setVisible(wishWindow, true);
 		} else {
-			this.callbacks.act({ Play: [trick, undefined, this.player_id] });
+			this.callbacks.act({ Play: [trick, undefined] });
 		}
 	}
 
@@ -243,7 +242,7 @@ export class UI {
 		setVisible(wishWindow, false);
 		if (this.wish_trick === undefined) return;
 
-		this.callbacks.act({ Play: [this.wish_trick, wish, this.player_id] });
+		this.callbacks.act({ Play: [this.wish_trick, wish] });
 		this.wish_trick = undefined;
 	}
 
@@ -299,8 +298,8 @@ export class UI {
 	/// Commit to the chosen cards, or take them back if it's already done
 	private exchange() {
 		// It's illegal if not all slots are filled
-		if (this.view.can_exchange) this.callbacks.act({ ExchangeCards: this.getSlotCards() });
-		else this.callbacks.act({ UndoExchange: this.player_id });
+		if (this.view.can_exchange) this.callbacks.act({ Exchange: this.getSlotCards() });
+		else this.callbacks.act("UndoExchange");
 	}
 
 	// ===== Effects =====
@@ -416,7 +415,8 @@ export class UI {
 		const old_ids = new Set(old_cards.map((card) => get_card_id(card)));
 
 		for (const card of old_cards) {
-			if (!ids.includes(get_card_id(card))) this.hand.erase(card);
+			let id = get_card_id(card);
+			if (!ids.includes(id)) this.hand.erase(card);
 		}
 
 		const new_cards = cards.filter((card) => !old_ids.has(get_card_id(card)));
@@ -461,9 +461,12 @@ export class UI {
 				this.players.toggleClass(name, id, state);
 			}
 
+
 			setTextOf(`num_cards${id}`, `${plr.num_cards}`);
 			setTextOf(`fold_info${id}`, plr.has_folded ? "Folded" : "");
-			setTextOf(`tichu_info${id}`, TICHU_NAMES[plr.tichu]);
+
+			let tichu_name = plr.tichu !== undefined ? TICHU_NAMES[plr.tichu] : "";
+			setTextOf(`tichu_info${id}`, tichu_name);
 		});
 
 		this.players.setCurrent(current_player_opt ?? undefined);

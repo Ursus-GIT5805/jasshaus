@@ -6,8 +6,6 @@ use rand::Rng;
 
 use crate::*;
 
-use Event::*;
-
 #[derive(Clone, Eq, PartialEq)]
 pub struct TichuRoom {
 	starts: u32,
@@ -37,10 +35,10 @@ impl TryFrom<Setting> for TichuRoom {
 // Events ------
 
 impl TichuRoom {
-	/// Apply the event and send it to everyone
-	async fn broadcast(&mut self, clients: &mut ClientHandler, event: Event, plr_id: PlayerID) {
-		self.game.handle_event(event.clone(), plr_id);
-		clients.ev_send_to_all(event).await;
+	/// Apply the action and send it to everyone
+	async fn broadcast(&mut self, clients: &mut ClientHandler, action: Action, plr_id: PlayerID) {
+		self.game.handle_action(action.clone(), plr_id);
+		clients.ev_send_to_all(Event::Action(action, plr_id)).await;
 	}
 
 	/// Take random cards from the pile
@@ -55,14 +53,26 @@ impl TichuRoom {
 		rng.gen_range(0..self.game.players.len())
 	}
 
+	/// Give the player random cards. The others only get to know how many.
+	async fn deal_cards(&mut self, clients: &mut ClientHandler, num: usize, plr_id: PlayerID) {
+		let cards = self.draw_cards(num);
+		let public_event = Event::AddCardsPrivate(cards.len(), plr_id);
+
+		self.game.add_cards(cards.clone(), plr_id);
+		clients.ev_send_to(plr_id, Event::AddCards(cards)).await;
+		clients.ev_send_to_all_except(plr_id, public_event).await;
+	}
+
 	async fn start_round(&mut self, clients: &mut ClientHandler) {
 		self.game.start_new_round();
 		self.pile = self.game.setting.get_deck();
 
+		let event = Event::StartPhase(Phase::Distributing);
+		clients.ev_send_to_all(event).await;
+
 		for plr_id in 0..self.game.players.len() {
-			let cards = self.draw_cards(self.game.setting.num_cards_gt);
-			self.game.players[plr_id].cards = cards.clone();
-			clients.ev_send_to(plr_id, StartDistribution(cards)).await;
+			let num_cards = self.game.setting.num_cards_gt;
+			self.deal_cards(clients, num_cards, plr_id).await;
 		}
 	}
 
@@ -75,21 +85,22 @@ impl TichuRoom {
 		}
 
 		clients
-			.ev_send_to_all(StartPlaying(self.game.current_player))
+			.ev_send_to_all(Event::StartPlaying(self.game.current_player))
 			.await;
 	}
 
-	/// Broadcast an event which could end the round
-	async fn play(&mut self, clients: &mut ClientHandler, event: Event, plr_id: PlayerID) {
-		self.game.handle_event(event.clone(), plr_id);
+	/// Broadcast an action which could end the round
+	async fn play(&mut self, clients: &mut ClientHandler, action: Action, plr_id: PlayerID) {
+		self.game.handle_action(action.clone(), plr_id);
 		let is_round_over = self.game.is_round_over();
 
 		// The clients need the hidden cards to count the points once the round ends
 		if is_round_over && !self.pile.is_empty() {
-			let hidden_event = HiddenCards(self.pile.clone());
-			self.broadcast(clients, hidden_event, plr_id).await;
+			self.game.hidden_cards = self.pile.clone();
+			let hidden_event = Event::HiddenCards(self.pile.clone());
+			clients.ev_send_to_all(hidden_event).await;
 		}
-		clients.ev_send_to_all(event).await;
+		clients.ev_send_to_all(Event::Action(action, plr_id)).await;
 
 		if !is_round_over {
 			return;
@@ -101,10 +112,14 @@ impl TichuRoom {
 		}
 	}
 
-	async fn exchange(&mut self, clients: &mut ClientHandler, cards: Vec<Card>, plr_id: PlayerID) {
+	async fn exchange(&mut self, clients: &mut ClientHandler, action: Action, plr_id: PlayerID) {
+		self.game.handle_action(action.clone(), plr_id);
+
 		// The cards stay secret, so the others only get to know that they were chosen
-		self.game.handle_event(ExchangeCards(cards), plr_id);
-		clients.ev_send_to_all(DidExchange(plr_id)).await;
+		let private_event = Event::Action(action, plr_id);
+		let public_event = Event::Action(Action::Exchange(None), plr_id);
+		clients.ev_send_to(plr_id, private_event).await;
+		clients.ev_send_to_all_except(plr_id, public_event).await;
 
 		if !self.game.is_exchange_over() {
 			return;
@@ -118,23 +133,21 @@ impl TichuRoom {
 				.map(|i| matrix[(id + i) % num_players][id])
 				.collect();
 
-			clients.ev_send_to(id, ReceiveCards(received)).await;
+			let event = Event::ExchangeCardsReceived(received);
+			clients.ev_send_to(id, event).await;
 		}
 
 		self.game.apply_exchange();
 		self.start_playing(clients).await;
 	}
 
-	/// Give the player the remaining cards and tell everyone what they called
-	async fn get_cards(&mut self, clients: &mut ClientHandler, plr_id: PlayerID) {
+	/// Give the player the remaining cards and tell everyone that they have decided
+	async fn finish_distribution(&mut self, clients: &mut ClientHandler, plr_id: PlayerID) {
 		let num_cards = self.game.cards_per_player() - self.game.setting.num_cards_gt;
-		let cards = self.draw_cards(num_cards);
+		self.deal_cards(clients, num_cards, plr_id).await;
 
-		self.game.handle_event(AddCards(cards.clone()), plr_id);
-		clients.ev_send_to(plr_id, AddCards(cards)).await;
-
-		let event = GetCards(plr_id);
-		self.broadcast(clients, event, plr_id).await;
+		let action = Action::FinishDistribution;
+		self.broadcast(clients, action, plr_id).await;
 
 		if !self.game.is_distribution_over() {
 			return;
@@ -143,7 +156,9 @@ impl TichuRoom {
 		if self.game.setting.skip_exchange {
 			self.start_playing(clients).await;
 		} else {
-			self.broadcast(clients, StartExchange, plr_id).await;
+			self.game.phase = Phase::Exchange;
+			let event = Event::StartPhase(Phase::Exchange);
+			clients.ev_send_to_all(event).await;
 		}
 	}
 }
@@ -156,7 +171,7 @@ impl ServerRoom<Event> for TichuRoom {
 		self.game = Game::new(self.game.setting.clone());
 		self.starts += 1;
 
-		clients.ev_send_to_all(NewGame).await;
+		clients.ev_send_to_all(Event::NewGame).await;
 		self.start_round(clients).await;
 
 		Ok(())
@@ -168,12 +183,11 @@ impl ServerRoom<Event> for TichuRoom {
 			let hand = plr.cards.clone();
 			let exchange = plr.exchange.clone();
 
-			let ev = State(self.game.public_clone(), hand, exchange);
+			let ev = Event::State(self.game.public_clone(), hand, exchange);
 			clients.ev_send_to(plr_id, ev).await;
 		} else {
-			clients
-				.ev_send_to(plr_id, Setting(self.game.setting.clone()))
-				.await;
+			let ev = Event::Setting(self.game.setting.clone());
+			clients.ev_send_to(plr_id, ev).await;
 		}
 	}
 
@@ -189,28 +203,20 @@ impl ServerRoom<Event> for TichuRoom {
 			return Ok(());
 		}
 
-		self.game.check_event(&event, plr_id)?;
+		// Never use the player ID inside of the event, since the client could've sent anything.
+		// Everything else can only be sent by the server.
+		let Event::Action(action, _) = event else {
+			return Err(GameError::WrongTime);
+		};
+		self.game.check_action(&action, plr_id)?;
 
-		// Never use the player ID inside of the event, since the client could've sent anything
-		match event {
-			Play(trick, wish_opt, _) => {
-				let event = Play(trick, wish_opt, plr_id);
-				self.play(clients, event, plr_id).await
+		match action {
+			Action::Play(..) | Action::Fold | Action::GiveAway(_) => {
+				self.play(clients, action, plr_id).await
 			}
-			Fold(_) => self.play(clients, Fold(plr_id), plr_id).await,
-			GiveAway(target) => self.play(clients, GiveAway(target), plr_id).await,
-			Call(tichu, _) => {
-				let event = Call(tichu, plr_id);
-				self.broadcast(clients, event, plr_id).await
-			}
-
-			ExchangeCards(cards) => self.exchange(clients, cards, plr_id).await,
-			UndoExchange(_) => {
-				let event = UndoExchange(plr_id);
-				self.broadcast(clients, event, plr_id).await
-			}
-			GetCards(_) => self.get_cards(clients, plr_id).await,
-			_ => {}
+			Action::Call(_) | Action::UndoExchange => self.broadcast(clients, action, plr_id).await,
+			Action::Exchange(_) => self.exchange(clients, action, plr_id).await,
+			Action::FinishDistribution => self.finish_distribution(clients, plr_id).await,
 		}
 
 		Ok(())

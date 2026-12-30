@@ -66,7 +66,7 @@ pub enum Effect {
 #[derive(Clone, Serialize)]
 pub struct PlayerView {
 	pub num_cards: usize,
-	pub tichu: TichuState,
+	pub tichu: Option<TichuState>,
 	/// The others wait for a decision of this player
 	pub is_deciding: bool,
 	pub is_finished: bool,
@@ -154,7 +154,10 @@ impl GameClient {
 	/// Handle an event from the server
 	pub fn handle_event(&mut self, event: Event) -> Vec<Effect> {
 		let mut effects = self.get_effects(&event);
-		let can_end_round = matches!(event, Event::Play(..) | Event::Fold(_) | Event::GiveAway(_));
+		let can_end_round = matches!(
+			event,
+			Event::Action(Action::Play(..) | Action::Fold | Action::GiveAway(_), _)
+		);
 		let new_status_opt = match event {
 			Event::Setting(_) => Some(Status::Waiting),
 			Event::NewGame | Event::State(..) => Some(Status::Running),
@@ -176,19 +179,13 @@ impl GameClient {
 	}
 
 	/// Returns the event to send to the server, or nothing if the action is illegal
-	pub fn try_action(&mut self, action: Event) -> Option<Event> {
+	pub fn try_action(&self, action: Action) -> Option<Event> {
 		if !self.can_act() {
 			return None;
 		}
 
-		self.game.check_event(&action, self.player_id).ok()?;
-
-		// The server only confirms that cards were exchanged, so remember them here
-		if let Event::ExchangeCards(cards) = &action {
-			self.game.set_exchange(cards.clone(), self.player_id);
-		}
-
-		Some(action)
+		self.game.check_action(&action, self.player_id).ok()?;
+		Some(Event::Action(action, self.player_id))
 	}
 
 	/// Returns the legal tricks which use exactly the given cards, starting with the strongest
@@ -255,23 +252,11 @@ impl GameClient {
 	/// Must be called before the event is applied
 	fn get_effects(&self, event: &Event) -> Vec<Effect> {
 		let effect = match event {
+			Event::Action(action, plr_id) => return get_action_effects(action, *plr_id),
 			Event::Setting(_) | Event::State(..) => Effect::SettingChanged,
-			Event::Play(_, Some(number), plr_id) => Effect::Wished {
-				plr_id: *plr_id,
-				number: *number,
-			},
-			// A bomb never contains the One, so there's no wish
-			Event::Play(trick, ..) if trick.is_bomb() => Effect::Bomb,
-			Event::Play(trick, ..) if trick.kind == TrickKind::Dog => Effect::Dog,
-			Event::GetCards(id) => Effect::GotCards { plr_id: *id },
-			Event::Call(tichu, plr_id) => Effect::Called {
-				plr_id: *plr_id,
-				tichu: *tichu,
-			},
-			Event::ReceiveCards(cards) => Effect::ReceivedCards {
+			Event::ExchangeCardsReceived(cards) => Effect::ReceivedCards {
 				cards: self.get_received_cards(cards),
 			},
-			Event::GiveAway(target) => Effect::ReceivedDragon { plr_id: *target },
 			_ => return vec![],
 		};
 
@@ -295,7 +280,7 @@ impl GameClient {
 	/// Keep track of what `Game` doesn't remember
 	fn update_table(&mut self, event: &Event) {
 		match event {
-			Event::Play(trick, ..) => {
+			Event::Action(Action::Play(trick, _), _) => {
 				// The power of a single Phoenix depends on the card below
 				let table_opt = self.game.best_trick.as_ref();
 				let power = trick.rule().played_power(trick, table_opt);
@@ -304,7 +289,9 @@ impl GameClient {
 					..trick.clone()
 				});
 			}
-			Event::GiveAway(_) | Event::StartDistribution(_) => self.trick_opt = None,
+			Event::Action(Action::GiveAway(_), _) | Event::StartPhase(Phase::Distributing) => {
+				self.trick_opt = None
+			}
 			_ => {}
 		}
 	}
@@ -332,6 +319,27 @@ impl GameClient {
 			trick_opt: self.trick_opt.clone(),
 		});
 	}
+}
+
+fn get_action_effects(action: &Action, plr_id: PlayerID) -> Vec<Effect> {
+	let effect = match action {
+		Action::Play(_, Some(number)) => Effect::Wished {
+			plr_id,
+			number: *number,
+		},
+		// A bomb never contains the One, so there's no wish
+		Action::Play(trick, _) if trick.is_bomb() => Effect::Bomb,
+		Action::Play(trick, _) if trick.kind == TrickKind::Dog => Effect::Dog,
+		Action::FinishDistribution => Effect::GotCards { plr_id },
+		Action::Call(tichu) => Effect::Called {
+			plr_id,
+			tichu: *tichu,
+		},
+		Action::GiveAway(target) => Effect::ReceivedDragon { plr_id: *target },
+		_ => return vec![],
+	};
+
+	vec![effect]
 }
 
 // View ------

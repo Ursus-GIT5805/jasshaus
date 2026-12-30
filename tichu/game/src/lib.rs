@@ -22,33 +22,51 @@ use thiserror::Error;
 use tsify_next::Tsify;
 use wasm_bindgen::prelude::*;
 
+// The player IDs in here are `usize`, since Tsify doesn't know the alias `PlayerID`
+
+/// Something a player can do
+#[derive(Tsify)]
+#[tsify(into_wasm_abi, from_wasm_abi)]
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Action {
+	Play(Trick, Option<u8>),
+	Fold,
+	Call(TichuState),
+
+	/// The player has decided whether to call Grand Tichu, and gets the remaining cards
+	FinishDistribution,
+
+	/// The cards are only known to the player who exchanges them
+	Exchange(Option<Vec<Card>>),
+	/// Take the chosen cards back, as long as someone else is still choosing
+	UndoExchange,
+
+	GiveAway(usize),
+}
+
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Event {
-	// Client <-> Server
-	Play(Trick, Option<u8>, usize),
-	Fold(usize),
-	Call(TichuState, usize),
-	ExchangeCards(Vec<Card>),
-	/// Take the chosen cards back, as long as someone else is still choosing
-	UndoExchange(usize),
-	GiveAway(usize),
-	/// Call Grand Tichu, Tichu or nothing, and get the remaining cards
-	GetCards(usize),
+	/// The only event a client can send. The server ignores the player ID it contains.
+	Action(Action, usize),
 
-	// Server -> Client only
-	AddCards(Cardset),
+	StartPhase(Phase),
+	/// Only the server knows who has the One
 	StartPlaying(usize),
-	StartDistribution(Cardset),
-	StartExchange,
-	DidExchange(usize),
-	ReceiveCards(Vec<Card>),
+
+	/// The receiver gets these cards
+	AddCards(Cardset),
+	/// Another player gets this many cards
+	AddCardsPrivate(usize, usize),
+
+	ExchangeCardsReceived(Vec<Card>),
+
 	/// The cards nobody received, sent right before the event that ends the round
 	HiddenCards(Cardset),
 	NewGame,
 
-	// The game, the player's hand, and the cards the player exchanges
+	/// The game, the player's hand, and the cards the player exchanged already
 	State(Game, Cardset, Vec<Card>),
 	Setting(Setting),
 }
@@ -58,7 +76,6 @@ pub enum Event {
 #[derive(Clone, PartialEq, Eq, Copy, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum TichuState {
-	None,
 	Tichu,
 	GrandTichu,
 }
@@ -161,20 +178,21 @@ impl Game {
 		self.wished_number = None;
 	}
 
-	/// Start a new round, where everyone has the cards to decide Grand Tichu.
+	/// Start a new round, where nobody has any cards yet (see `add_cards`).
 	/// This does not evaluate the results from the current round (see `end_round`).
 	pub fn start_new_round(&mut self) {
 		for plr in self.players.iter_mut() {
 			plr.clear_round_data();
-			plr.num_cards = self.setting.num_cards_gt;
 		}
 
 		self.clear_round_data();
 	}
 
-	/// Start exchanging cards
-	pub fn start_exchange(&mut self) {
-		self.phase = Phase::Exchange;
+	/// Put the dealt cards into the hand of the player
+	pub fn add_cards(&mut self, cards: Cardset, plr_id: PlayerID) {
+		let plr = &mut self.players[plr_id];
+		plr.num_cards += cards.len();
+		plr.cards.merge(&cards);
 	}
 
 	/// Returns true when it's time to start exchanging, i.e. everyone got the remaining cards
@@ -208,6 +226,7 @@ impl Game {
 			self.players[first_plr].won_cards.merge(&gain);
 		}
 
+        // TODO: This is the current "general" implementation of giving away hand cards. Consider change.
 		// Give hand cards of unfinished players (who are all in the same team) to the next team.
 		// The client doesn't know these hands, but they're exactly the dealt cards nobody has won.
 		if let Some(plr_id) = self.players.iter().position(|plr| !plr.finished()) {
@@ -223,7 +242,7 @@ impl Game {
 			self.players[receiver].won_cards.merge(&hands);
 		}
 
-		// Add points to the team
+		// Add won points to the team
 		for plr in self.players.iter() {
 			let team_id = plr.team_id;
 			let points = plr.won_cards.count_points();
@@ -234,7 +253,7 @@ impl Game {
 	}
 
 	/// Return the next player in the player's team
-	fn next_teammate(&self, plr: usize) -> usize {
+	fn next_teammate(&self, plr: usize) -> PlayerID {
 		let team_id = self.players[plr].team_id;
 		let plrs = self.players_of_team(team_id);
 		let idx = plrs.iter().position(|&id| id == plr).unwrap_or(0);
@@ -380,9 +399,11 @@ impl Game {
 
 		for (id, plr) in self.players.iter().enumerate() {
 			let points = match plr.tichu {
-				TichuState::Tichu => self.setting.tichu_points,
-				TichuState::GrandTichu => self.setting.grand_tichu_points,
-				_ => continue,
+                Some(state) => match state {
+				    TichuState::Tichu => self.setting.tichu_points,
+				    TichuState::GrandTichu => self.setting.grand_tichu_points,
+                },
+				None => continue,
 			};
 			let sign = if id == first_plr { 1 } else { -1 };
 
@@ -419,16 +440,16 @@ impl Game {
 		plr.cards.merge(&Cardset::from(cards));
 	}
 
-	/// The player calls Grand Tichu, Tichu or nothing, and gets the remaining cards
-	pub fn give_remaining_cards(&mut self, plr_id: usize) {
+	/// The player has decided to call Grand Tichu, Tichu or nothing.
+	/// The remaining cards are dealt separately (see `add_cards`).
+	pub fn finish_distribution(&mut self, plr_id: PlayerID) {
 		self.players[plr_id].finished = true;
-		self.players[plr_id].num_cards = self.cards_per_player();
 	}
 
 	/// Announce a Tichu (GT or normal)
 	/// This will not check if it's a legal move!
 	pub fn call(&mut self, tichu: TichuState, plr_id: usize) {
-		self.players[plr_id].tichu = tichu;
+		self.players[plr_id].tichu = Some(tichu);
 	}
 
 	/// Gives away the current cards to the given player
@@ -588,12 +609,10 @@ impl Game {
 	}
 
 	/// Checks whether the given player can announce the given state
-	pub fn can_call(&self, state: TichuState, plr_id: usize) -> bool {
-		match state {
-			TichuState::Tichu => self.can_call_tichu(plr_id),
-			TichuState::GrandTichu => self.can_call_grand_tichu(plr_id),
-			_ => false,
-		}
+	pub fn can_call(&self, _state: TichuState, plr_id: usize) -> bool {
+        self.players.get(plr_id)
+            .map(|p| p.tichu.is_none())
+            .unwrap_or(false)
 	}
 
 	/// Checks whether the given player can get the remaining cards (and call Grand Tichu)
@@ -616,7 +635,9 @@ impl Game {
 		let tid1 = self.players[plr_id].team_id;
 		let tid2 = self.players[target].team_id;
 
-		self.phase == Phase::GiveAway && self.current_player == plr_id && tid1 != tid2
+		self.phase == Phase::GiveAway
+            && self.current_player == plr_id
+            && tid1 != tid2
 	}
 
 	/// Returns the player IDs of the given team ID.

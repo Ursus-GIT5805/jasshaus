@@ -10,7 +10,7 @@ pub struct Player {
 	pub num_cards: usize,
 	pub finished: bool,
 	pub won_cards: Cardset,
-	pub tichu: TichuState,
+	pub tichu: Option<TichuState>,
 	pub has_exchanged: bool,
 
 	// Private Information
@@ -30,13 +30,13 @@ impl Player {
 			finished: false,
 
 			won_cards: Cardset::default(),
-			tichu: TichuState::None,
+			tichu: None,
 			has_exchanged: false,
 		}
 	}
 
 	pub fn has_called(&self) -> bool {
-		self.tichu != TichuState::None
+        self.tichu.is_some()
 	}
 
 	pub fn clear_round_data(&mut self) {
@@ -45,7 +45,7 @@ impl Player {
 		self.won_cards.clear();
 		self.exchange.clear();
 
-		self.tichu = TichuState::None;
+		self.tichu = None;
 		self.has_exchanged = false;
 		self.finished = false;
 	}

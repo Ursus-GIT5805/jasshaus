@@ -1,29 +1,27 @@
 //! Everything about events that the client and the server have in common.
 //!
-//! - `check_event` decides whether a player is allowed to send an event
+//! - `check_action` decides whether a player is allowed to do an action
 //! - `handle_event` applies an event to the game
 
 use crate::*;
 
 impl Game {
-	/// Check whether the given player may send this event.
-	/// The player ID inside of the event is ignored.
-	pub fn check_event(&self, event: &Event, plr_id: PlayerID) -> Result<(), GameError> {
+	/// Check whether the given player may do this action
+	pub fn check_action(&self, action: &Action, plr_id: PlayerID) -> Result<(), GameError> {
 		if self.is_game_over() {
 			return Err(GameError::WrongTime);
 		}
 
-		let is_legal = match event {
-			Event::Play(trick, wish_opt, _) => return self.check_play(trick, *wish_opt, plr_id),
-			Event::Fold(_) => self.can_fold(plr_id),
-			// Grand Tichu is only announced with GetCards
-			Event::Call(tichu, _) => self.can_call(*tichu, plr_id),
-			Event::ExchangeCards(cards) => self.can_exchange(cards, plr_id),
-			Event::UndoExchange(_) => self.can_undo_exchange(plr_id),
-			Event::GiveAway(target) => self.can_give_away(*target, plr_id),
-			Event::GetCards(..) => self.can_get_cards(plr_id),
-			// Everything else can only be sent by the server
-			_ => false,
+		let is_legal = match action {
+			Action::Play(trick, wish_opt) => return self.check_play(trick, *wish_opt, plr_id),
+			Action::Fold => self.can_fold(plr_id),
+			Action::Call(tichu) => self.can_call(*tichu, plr_id),
+			Action::FinishDistribution => self.can_get_cards(plr_id),
+			Action::Exchange(Some(cards)) => self.can_exchange(cards, plr_id),
+			// Only the server hides the cards
+			Action::Exchange(None) => false,
+			Action::UndoExchange => self.can_undo_exchange(plr_id),
+			Action::GiveAway(target) => self.can_give_away(*target, plr_id),
 		};
 
 		if is_legal {
@@ -34,37 +32,24 @@ impl Game {
 	}
 
 	/// Apply an event without checking it.
-	/// `plr_id` is the player who created the event (server) or who received it (client).
+	/// `plr_id` is the player who receives the event.
 	pub fn handle_event(&mut self, event: Event, plr_id: PlayerID) {
 		match event {
-			Event::Play(trick, wish_opt, plr_id) => {
-				self.play_trick(trick, plr_id);
-				if let Some(wish) = wish_opt {
-					self.set_wish(wish);
-				}
-			}
-			Event::Fold(_) => self.fold(),
-			Event::Call(tichu, plr_id) => self.call(tichu, plr_id),
-			Event::GiveAway(target) => self.give_trick_to(target),
-			Event::GetCards(plr_id) => self.give_remaining_cards(plr_id),
+			Event::Action(action, actor_id) => self.handle_action(action, actor_id),
 
-			Event::StartExchange => self.start_exchange(),
-			Event::ExchangeCards(cards) => self.set_exchange(cards, plr_id),
-			Event::DidExchange(plr_id) => self.players[plr_id].has_exchanged = true,
-			Event::UndoExchange(plr_id) => self.undo_exchange(plr_id),
-			Event::ReceiveCards(cards) => self.receive_cards(cards, plr_id),
-
-			Event::StartDistribution(cards) => {
-				self.start_new_round();
-				self.players[plr_id].cards = cards;
-			}
-			Event::HiddenCards(cards) => self.hidden_cards = cards,
-			Event::AddCards(cards) => self.players[plr_id].cards.merge(&cards),
-			// Only the server knows who has the One
+			Event::StartPhase(Phase::Distributing) => self.start_new_round(),
+			Event::StartPhase(phase) => self.phase = phase,
 			Event::StartPlaying(start_player) => {
 				self.start_playing();
 				self.current_player = start_player;
 			}
+
+			Event::AddCards(cards) => self.add_cards(cards, plr_id),
+			Event::AddCardsPrivate(num_cards, owner_id) => {
+				self.players[owner_id].num_cards += num_cards
+			}
+			Event::ExchangeCardsReceived(cards) => self.receive_cards(cards, plr_id),
+			Event::HiddenCards(cards) => self.hidden_cards = cards,
 
 			Event::NewGame => *self = Game::new(self.setting.clone()),
 			Event::Setting(setting) => *self = Game::new(setting),
@@ -73,6 +58,25 @@ impl Game {
 				self.players[plr_id].cards = cards;
 				self.players[plr_id].exchange = exchange;
 			}
+		}
+	}
+
+	/// Apply an action of the given player without checking it
+	pub fn handle_action(&mut self, action: Action, plr_id: PlayerID) {
+		match action {
+			Action::Play(trick, wish_opt) => {
+				self.play_trick(trick, plr_id);
+				if let Some(wish) = wish_opt {
+					self.set_wish(wish);
+				}
+			}
+			Action::Fold => self.fold(),
+			Action::Call(tichu) => self.call(tichu, plr_id),
+			Action::FinishDistribution => self.finish_distribution(plr_id),
+			Action::Exchange(Some(cards)) => self.set_exchange(cards, plr_id),
+			Action::Exchange(None) => self.players[plr_id].has_exchanged = true,
+			Action::UndoExchange => self.undo_exchange(plr_id),
+			Action::GiveAway(target) => self.give_trick_to(target),
 		}
 	}
 }

@@ -1,4 +1,4 @@
-import { Event as GameEvent, GameClient } from "../pkg/tichu_game.js";
+import { Action, Event as GameEvent, GameClient } from "../pkg/tichu_game.js";
 import { CommHandler, MessageType } from "./chat.js";
 import { ClientSetting } from "./clientsetting.js";
 import { UI } from "./interface.js";
@@ -113,7 +113,7 @@ export class Main {
 	}
 
 	/// Send the action to the server, if it's legal
-	act(action: GameEvent): boolean {
+	act(action: Action): boolean {
 		const event = this.client?.try_action(action);
 		if (this.client === undefined || !event) return false;
 
