@@ -22,8 +22,6 @@ use thiserror::Error;
 use tsify_next::Tsify;
 use wasm_bindgen::prelude::*;
 
-// The player IDs in here are `usize`, since Tsify doesn't know the alias `PlayerID`
-
 /// Something a player can do
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
@@ -41,7 +39,7 @@ pub enum Action {
 	/// Take the chosen cards back, as long as someone else is still choosing
 	UndoExchange,
 
-	GiveAway(usize),
+	GiveAway(PlayerID),
 }
 
 #[derive(Tsify)]
@@ -49,16 +47,16 @@ pub enum Action {
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Event {
 	/// The only event a client can send. The server ignores the player ID it contains.
-	Action(Action, usize),
+	Action(Action, PlayerID),
 
 	StartPhase(Phase),
 	/// Only the server knows who has the One
-	StartPlaying(usize),
+	StartPlaying(PlayerID),
 
 	/// The receiver gets these cards
 	AddCards(Cardset),
 	/// Another player gets this many cards
-	AddCardsPrivate(usize, usize),
+	AddCardsPrivate(usize, PlayerID),
 
 	ExchangeCardsReceived(Vec<Card>),
 
@@ -102,9 +100,9 @@ pub struct Game {
 	/// The cards nobody received. It's empty until the round ends.
 	hidden_cards: Cardset,
 
-	pub first_finished: Option<usize>,
-	pub best_player: usize,
-	pub current_player: usize,
+	pub first_finished: Option<PlayerID>,
+	pub best_player: PlayerID,
+	pub current_player: PlayerID,
 
 	pub setting: Setting,
 
@@ -253,7 +251,7 @@ impl Game {
 	}
 
 	/// Return the next player in the player's team
-	fn next_teammate(&self, plr: usize) -> PlayerID {
+	fn next_teammate(&self, plr: PlayerID) -> PlayerID {
 		let team_id = self.players[plr].team_id;
 		let plrs = self.players_of_team(team_id);
 		let idx = plrs.iter().position(|&id| id == plr).unwrap_or(0);
@@ -289,7 +287,7 @@ impl Game {
 		self.teams.len() - self.num_unfinished_teams()
 	}
 
-	fn on_player_finish(&mut self, plr_id: usize) {
+	fn on_player_finish(&mut self, plr_id: PlayerID) {
 		self.players[plr_id].finished = true;
 
 		if self.first_finished.is_none() {
@@ -308,7 +306,7 @@ impl Game {
 
 	/// Play the trick
 	/// This will not check if the trick is legal to play!
-	pub fn play_trick(&mut self, trick: Trick, plr_id: usize) {
+	pub fn play_trick(&mut self, trick: Trick, plr_id: PlayerID) {
 		let cards = trick.cards.clone();
 		let rule = trick.rule();
 		let power = rule.played_power(&trick, self.best_trick.as_ref());
@@ -354,7 +352,7 @@ impl Game {
 	}
 
 	/// Returns true when the given player can pass
-	pub fn can_fold(&self, plr_id: usize) -> bool {
+	pub fn can_fold(&self, plr_id: PlayerID) -> bool {
 		if self.phase != Phase::Playing || self.current_player != plr_id {
 			return false;
 		}
@@ -431,7 +429,7 @@ impl Game {
 	}
 
 	/// Replace the exchanged cards of the player with the received ones
-	pub fn receive_cards(&mut self, cards: Vec<Card>, plr_id: usize) {
+	pub fn receive_cards(&mut self, cards: Vec<Card>, plr_id: PlayerID) {
 		let plr = &mut self.players[plr_id];
 
 		for card in std::mem::take(&mut plr.exchange) {
@@ -448,13 +446,13 @@ impl Game {
 
 	/// Announce a Tichu (GT or normal)
 	/// This will not check if it's a legal move!
-	pub fn call(&mut self, tichu: TichuState, plr_id: usize) {
+	pub fn call(&mut self, tichu: TichuState, plr_id: PlayerID) {
 		self.players[plr_id].tichu = Some(tichu);
 	}
 
 	/// Gives away the current cards to the given player
 	/// If the current phase is not Phase::GiveAway, this does nothing
-	pub fn give_trick_to(&mut self, plr_id: usize) {
+	pub fn give_trick_to(&mut self, plr_id: PlayerID) {
 		if self.phase == Phase::GiveAway {
 			self.players[plr_id].won_cards.merge(&self.played_cards);
 			self.played_cards.clear();
@@ -470,7 +468,7 @@ impl Game {
 
 	/// Sets the exchanging cards of a player
 	/// This will not check if it's a legal move!
-	pub fn set_exchange(&mut self, cards: Vec<Card>, plr_id: usize) {
+	pub fn set_exchange(&mut self, cards: Vec<Card>, plr_id: PlayerID) {
 		self.players[plr_id].exchange = cards;
 		self.players[plr_id].has_exchanged = true;
 	}
@@ -487,7 +485,7 @@ impl Game {
 		&self,
 		trick: &Trick,
 		wish: Option<u8>,
-		plr_id: usize,
+		plr_id: PlayerID,
 	) -> Result<(), GameError> {
 		let cards = &trick.cards;
 		let hand = &self.players[plr_id].cards;
@@ -553,7 +551,7 @@ impl Game {
 	}
 
 	/// Checks whether the given player can legally exchange the given cards
-	pub fn can_exchange(&self, cards: &[Card], plr_id: usize) -> bool {
+	pub fn can_exchange(&self, cards: &[Card], plr_id: PlayerID) -> bool {
 		let plr = &self.players[plr_id];
 		let is_time = self.phase == Phase::Exchange && !plr.has_exchanged;
 
@@ -574,7 +572,7 @@ impl Game {
 		self.phase == Phase::Exchange && self.players[plr_id].has_exchanged
 	}
 
-	pub fn has_called(&self, plr_id: usize) -> bool {
+	pub fn has_called(&self, plr_id: PlayerID) -> bool {
 		self.players
 			.get(plr_id)
 			.map(Player::has_called)
@@ -582,7 +580,7 @@ impl Game {
 	}
 
 	/// Checks whether the given player can announce Tichu
-	pub fn can_call_tichu(&self, plr_id: usize) -> bool {
+	pub fn can_call_tichu(&self, plr_id: PlayerID) -> bool {
 		let num_cards = self.players.get(plr_id).map(|p| p.num_cards).unwrap_or(0);
 		let has_called = self.has_called(plr_id);
 
@@ -596,7 +594,7 @@ impl Game {
 	}
 
 	/// Checks whether the given player can announce Grand Tichu
-	pub fn can_call_grand_tichu(&self, plr_id: usize) -> bool {
+	pub fn can_call_grand_tichu(&self, plr_id: PlayerID) -> bool {
 		let num_cards = self.players.get(plr_id).map(|p| p.num_cards).unwrap_or(0);
 		let has_called = self.has_called(plr_id);
 
@@ -609,14 +607,14 @@ impl Game {
 	}
 
 	/// Checks whether the given player can announce the given state
-	pub fn can_call(&self, _state: TichuState, plr_id: usize) -> bool {
+	pub fn can_call(&self, _state: TichuState, plr_id: PlayerID) -> bool {
         self.players.get(plr_id)
             .map(|p| p.tichu.is_none())
             .unwrap_or(false)
 	}
 
 	/// Checks whether the given player can get the remaining cards (and call Grand Tichu)
-	pub fn can_get_cards(&self, plr_id: usize) -> bool {
+	pub fn can_get_cards(&self, plr_id: PlayerID) -> bool {
 		let finished = self
 			.players
 			.get(plr_id)
@@ -627,7 +625,7 @@ impl Game {
 	}
 
 	/// Checks whether the given 'plr_id' can give the cards away to 'target'.
-	pub fn can_give_away(&self, target: usize, plr_id: usize) -> bool {
+	pub fn can_give_away(&self, target: PlayerID, plr_id: PlayerID) -> bool {
 		if self.players.len() <= target {
 			return false;
 		}
@@ -641,7 +639,7 @@ impl Game {
 	}
 
 	/// Returns the player IDs of the given team ID.
-	pub fn players_of_team(&self, team_id: usize) -> Vec<usize> {
+	pub fn players_of_team(&self, team_id: TeamID) -> Vec<PlayerID> {
 		self.players
 			.iter()
 			.enumerate()
@@ -722,7 +720,7 @@ impl Game {
 	}
 
 	/// Return an ordered list of team IDs starting with the best team
-	pub fn rank_teams(&self) -> Vec<usize> {
+	pub fn rank_teams(&self) -> Vec<TeamID> {
 		let mut v: Vec<_> = (0..self.teams.len()).collect();
 		v.sort_by_key(|&id| self.teams[id].points);
 		v.reverse();

@@ -1,5 +1,6 @@
 use crate::*;
 
+#[tsify_next::declare]
 pub type PlayerID = usize;
 
 #[wasm_bindgen(getter_with_clone)]
@@ -20,7 +21,7 @@ pub struct Player {
 }
 
 impl Player {
-	pub fn new(team_id: usize) -> Self {
+	pub fn new(team_id: TeamID) -> Self {
 		Self {
 			team_id,
 

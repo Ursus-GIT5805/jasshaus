@@ -48,7 +48,7 @@ impl TichuRoom {
 		cards
 	}
 
-	fn get_random_player(&self) -> usize {
+	fn get_random_player(&self) -> PlayerID {
 		let mut rng = rand::thread_rng();
 		rng.gen_range(0..self.game.players.len())
 	}
@@ -177,7 +177,7 @@ impl ServerRoom<Event> for TichuRoom {
 		Ok(())
 	}
 
-	async fn on_enter(&mut self, clients: &mut ClientHandler, plr_id: usize) {
+	async fn on_enter(&mut self, clients: &mut ClientHandler, plr_id: PlayerID) {
 		if self.starts > 0 {
 			let plr = &self.game.players[plr_id];
 			let hand = plr.cards.clone();
@@ -191,13 +191,13 @@ impl ServerRoom<Event> for TichuRoom {
 		}
 	}
 
-	async fn on_leave(&mut self, _clients: &mut ClientHandler, _plr_id: usize) {}
+	async fn on_leave(&mut self, _clients: &mut ClientHandler, _plr_id: PlayerID) {}
 
 	async fn on_event(
 		&mut self,
 		clients: &mut ClientHandler,
 		event: Event,
-		plr_id: usize,
+		plr_id: PlayerID,
 	) -> Result<(), Self::Err> {
 		if self.starts == 0 {
 			return Ok(());

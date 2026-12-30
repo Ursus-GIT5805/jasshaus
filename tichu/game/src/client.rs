@@ -27,7 +27,7 @@ pub enum ViewPhase {
 #[tsify(into_wasm_abi)]
 #[derive(Clone, Serialize)]
 pub struct ReceivedCard {
-	pub plr_id: usize,
+	pub plr_id: PlayerID,
 	pub card: Card,
 }
 
@@ -42,21 +42,21 @@ pub enum Effect {
 	Bomb,
 	Dog,
 	Called {
-		plr_id: usize,
+		plr_id: PlayerID,
 		tichu: TichuState,
 	},
 	Wished {
-		plr_id: usize,
+		plr_id: PlayerID,
 		number: u8,
 	},
 	GotCards {
-		plr_id: usize,
+		plr_id: PlayerID,
 	},
 	ReceivedCards {
 		cards: Vec<ReceivedCard>,
 	},
 	ReceivedDragon {
-		plr_id: usize,
+		plr_id: PlayerID,
 	},
 	RoundEnded,
 }
@@ -78,7 +78,7 @@ pub struct PlayerView {
 #[tsify(into_wasm_abi)]
 #[derive(Clone, Serialize)]
 pub struct TeamView {
-	pub players: Vec<usize>,
+	pub players: Vec<PlayerID>,
 	pub points: i32,
 }
 
@@ -87,7 +87,7 @@ pub struct TeamView {
 #[derive(Clone, Serialize)]
 pub struct View {
 	pub phase: ViewPhase,
-	pub current_player_opt: Option<usize>,
+	pub current_player_opt: Option<PlayerID>,
 
 	pub hand: Vec<Card>,
 	/// The cards the player committed to exchange, starting with the one for the next player
@@ -99,7 +99,7 @@ pub struct View {
 	pub players: Vec<PlayerView>,
 	pub teams: Vec<TeamView>,
 	/// Team IDs, starting with the best
-	pub ranking: Vec<usize>,
+	pub ranking: Vec<TeamID>,
 
 	pub is_on_turn: bool,
 	pub can_play: bool,
@@ -141,7 +141,7 @@ pub struct GameClient {
 #[wasm_bindgen]
 impl GameClient {
 	#[wasm_bindgen(constructor)]
-	pub fn new(player_id: usize) -> Self {
+	pub fn new(player_id: PlayerID) -> Self {
 		Self {
 			player_id,
 			game: Game::new(Setting::default()),

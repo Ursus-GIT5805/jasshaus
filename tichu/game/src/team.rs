@@ -1,5 +1,6 @@
 use crate::*;
 
+#[tsify_next::declare]
 pub type TeamID = usize;
 
 #[derive(Tsify)]
