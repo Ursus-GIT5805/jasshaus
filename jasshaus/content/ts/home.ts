@@ -45,7 +45,10 @@ async function update_rooms() {
 
 		ele.append(title);
 		ele.append(names);
-		ele.append(join);
+
+		// There's no view for spectators yet
+		const is_full = room.players.length >= room.max_players;
+		if (!is_full) ele.append(join);
 
 		return ele;
 	});
@@ -161,7 +164,7 @@ const settings = getEle("settings");
 const settingInfo = getEle("settingInfo");
 const gameSettings = getEle("gameSettings");
 const createRoom = getEle("createRoom");
-const manualRoomEnter = getEle("manualRoomEnter");
+const manualRoomEnter = getEle<HTMLButtonElement>("manualRoomEnter");
 
 window.onload = async () => {
 	await init(); // init WASM
@@ -196,13 +199,10 @@ window.onload = async () => {
 				"An error occured while creating a room. Have you entered valid data?";
 		}
 	});
-	manualRoomEnter.addEventListener("click", () => {
-		let roomInput = document.getElementById("roomInput") as HTMLInputElement;
-		let id = roomInput?.value;
-
-		if (typeof id === "string" || typeof id === "number") {
-			enter_room(id);
-		}
+	manualRoomEnter.form?.addEventListener("submit", (e) => {
+		// Otherwise, the form reloads the page instead of entering the room
+		e.preventDefault();
+		enter_room(getEle<HTMLInputElement>("roomInput").value);
 	});
 
 	update_rooms();

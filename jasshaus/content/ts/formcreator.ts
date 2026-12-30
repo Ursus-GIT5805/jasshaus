@@ -98,6 +98,19 @@ function create_primitive_form(str: string, ident?: string, desc?: string): Form
 	return form;
 }
 
+/// Call the handler when the user changes the value or when it's set
+function add_onchange(form: Form, onchange?: (val: any) => void): Form {
+	if (onchange === undefined) return form;
+
+	form.ele?.addEventListener("change", () => onchange(form.get()));
+
+	const set = (val: any) => {
+		form.set(val);
+		onchange(val);
+	};
+	return { ...form, set };
+}
+
 // ===== All this code, for these exports =====
 
 export function extractDefault(entry: any): any {
@@ -139,9 +152,11 @@ function create_basic_form(form: any, ident?: string): Form {
 		let is_primitive_form = typeof form[PROP_TYPE] === "string";
 
 		if (is_primitive_form) {
-			return create_primitive_form(form[PROP_TYPE], name, desc);
+			const primitive = create_primitive_form(form[PROP_TYPE], name, desc);
+			return add_onchange(primitive, form[PROP_ONCHANGE]);
 		} else {
-			return createForm(form[PROP_TYPE], name);
+			const nested_form = { [PROP_DESC]: desc, ...form[PROP_TYPE] };
+			return createForm(nested_form, name);
 		}
 	}
 
@@ -195,17 +210,16 @@ function create_option_form(form: any, ident?: string): Form {
 
 	// Create a select element for the option form
 	let select = document.createElement("select");
-	select.addEventListener("change", () => {
-		let key = select.value;
-		if (typeof key !== "string") return undefined;
 
+	/// Select the option and only show its form
+	let select_option = (key: string) => {
+		select.value = key;
 		for (const k in children) {
-			if (children[k].ele) children[k].ele!.style.display = "none";
+			const child_ele = children[k].ele;
+			if (child_ele) child_ele.style.display = k === key ? "block" : "none";
 		}
-		if (children[key] && children[key].ele) {
-			children[key].ele!.style.display = "block";
-		}
-	});
+	};
+	select.addEventListener("change", () => select_option(select.value));
 
 	ele.appendChild(select);
 
@@ -246,9 +260,10 @@ function create_option_form(form: any, ident?: string): Form {
 
 	let set = (val: any) => {
 		if (typeof val === "string") {
-			select.value = val;
+			select_option(val);
 		} else {
 			let key = Object.keys(val)[0];
+			select_option(key);
 			children[key].set(val[key]);
 		}
 

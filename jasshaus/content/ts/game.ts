@@ -1,5 +1,5 @@
 import { Event as GameEvent, GameClient } from "../pkg/jasshaus_game.js";
-import { ClientData, ClientID, PlayerID, Wshandler } from "./wshandler.js";
+import { ClientData, ClientID, OptPlayerID, Wshandler } from "./wshandler.js";
 import { UI } from "./interface.js";
 import { ClientSetting } from "./clientsetting.js";
 import { CommHandler } from "./chat.js";
@@ -57,7 +57,13 @@ export class Main {
 
 	// ---
 
-	oninit(client_id: ClientID, player_id: PlayerID, num_players: number) {
+	oninit(client_id: ClientID, player_id: OptPlayerID, num_players: number) {
+		// The room is full, and there's no view for spectators yet
+		if (player_id === undefined) {
+			this.wshandler.socket.close();
+			return;
+		}
+
 		this.client = new GameClient(player_id);
 		this.ui.player_id = player_id;
 
@@ -66,9 +72,11 @@ export class Main {
 		this.ui.updateName(player_id, this.setting.name);
 	}
 
-	onclient(data: ClientData, client_id: ClientID, player_id: PlayerID) {
-		this.vote.onclient();
+	onclient(data: ClientData, client_id: ClientID, player_id: OptPlayerID) {
 		this.comm.onclient(data, client_id, player_id);
+		if (player_id === undefined) return; // Spectators only appear in the chat
+
+		this.vote.onclient();
 		this.ui.players.onclient(data, client_id, player_id);
 		this.ui.updateName(player_id, data.name);
 	}
@@ -76,10 +84,12 @@ export class Main {
 	onclientleave(client_id: ClientID) {
 		let player_id = this.comm.clients.get(client_id)?.player_id;
 
-		this.vote.onclientleave(client_id);
 		this.comm.onclientleave(client_id);
+		if (player_id === undefined) return;
+
+		this.vote.onclientleave(client_id);
 		this.ui.players.onclientleave(client_id);
-		if (player_id !== undefined) this.ui.updateName(player_id, "");
+		this.ui.updateName(player_id, "");
 	}
 
 	onchatmessage(msg: string, client_id: ClientID) {

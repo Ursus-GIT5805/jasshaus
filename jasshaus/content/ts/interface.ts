@@ -454,12 +454,14 @@ export class UI {
 		if (phase !== "GameOver") setText("game_rounds", round.round + 1);
 
 		const pt_id = get_playtype_id(round.playtype);
-		const name = get_pt_name(round.playtype, round.misere) || "";
+		const name = get_pt_name(round.playtype) || "";
+		const prefix = round.misere ? "Misère: " : "";
 		const suffix = round.multiplier !== 1 ? ` (${round.multiplier}x)` : "";
 
+		// Changing the card skin only replaces the name inside of the span
+		const name_ele = createSpan(name, `pt${pt_id}`);
 		const namePT = getEle("namePT");
-		namePT.textContent = name + suffix;
-		namePT.setAttribute("text", `pt${pt_id}`);
+		namePT.replaceChildren(prefix, name_ele, suffix);
 		setVisibility(namePT, announced);
 
 		const differs = !objEquals(round.playtype, round.active);

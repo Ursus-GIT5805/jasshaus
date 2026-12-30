@@ -1,6 +1,20 @@
-#pleft, #pup, #pright {
+#pleft, #pup, #pright, #pdown {
 	position: absolute;
 	display: flex;
+}
+
+/* Only used for spectators, otherwise the own hand is there */
+#pdown {
+	bottom: 0;
+	left: 50%;
+	transform: translateX(-50%);
+
+	.PlayerMSG {
+		top: auto;
+		bottom: 100%;
+		left: 50%;
+		transform: translateX(-50%);
+	}
 }
 
 #pright {

@@ -25,6 +25,10 @@ pub trait ServerRoom: TryFrom<<Self as ServerRoom>::Setting> + Send + 'static {
 
 	async fn on_enter(&mut self, clients: &mut ClientHandler, plr_id: usize);
 	async fn on_leave(&mut self, clients: &mut ClientHandler, plr_id: usize);
+
+	/// Send the current game to a new spectator. By default, they don't get anything.
+	async fn on_spectator_enter(&mut self, _clients: &mut ClientHandler, _client_id: ClientID) {}
+
 	async fn on_event(
 		&mut self,
 		clients: &mut ClientHandler,
@@ -198,7 +202,11 @@ impl<G: ServerRoom> Room<G> {
 
 		match plr_opt {
 			Some(plr_id) => self.game.on_enter(&mut self.clients, plr_id).await,
-			None => {}
+			None => {
+				self.game
+					.on_spectator_enter(&mut self.clients, client_id)
+					.await
+			}
 		};
 
 		if self.state == RoomState::Entering {

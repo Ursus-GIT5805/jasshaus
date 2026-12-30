@@ -17,7 +17,7 @@ pub type ClientID = usize;
 pub type WsWriter = SplitSink<WebSocket, Message>;
 pub type ConnectionRef = Arc<Mutex<Connection>>;
 
-pub const MAX_CLIENTS: usize = 32;
+pub const MAX_CLIENTS: usize = 64;
 
 pub struct Connection {
 	pub ws: WsWriter,

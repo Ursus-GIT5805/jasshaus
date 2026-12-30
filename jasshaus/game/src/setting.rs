@@ -269,8 +269,15 @@ pub enum GameSettingError {
 #[wasm_bindgen]
 /// Return whether the given setting is legal
 pub fn legal_setting(setting: &Setting) -> bool {
+	// Otherwise, the game would be over before it starts
+	let has_illegal_goal = match setting.end_condition {
+		EndCondition::Points(goal) | EndCondition::Rounds(goal) => goal < 1,
+		EndCondition::None => false,
+	};
+
 	// Some conditions which are illegal
 	let donts = vec![
+		has_illegal_goal,
 		setting.num_allowed() == 0,
 		setting.num_players == 0,
 		setting.num_players > NUM_CARDS,

@@ -77,7 +77,7 @@ class VoteManager {
 			this.options[opt].agree();
 		}
 
-		if (client_id) this.votes.set(client_id, opt);
+		if (client_id !== undefined) this.votes.set(client_id, opt);
 	}
 
 	setTotal(total: number): void {
