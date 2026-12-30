@@ -37,7 +37,7 @@ pub enum TeamChoosing {
 pub struct Setting {
 	// Number of players in the game
 	#[Form("#name": "Number of players")]
-	#[Form("#desc": "4 players form two teams, otherwise everyone plays alone and without the Dog")]
+	#[Form("#desc": "Must be divisible by the number of teams. Without teams, there is no Dog")]
 	pub num_players: usize,
 
 	#[Form("#name": "Team Choosing")]
@@ -82,6 +82,9 @@ pub enum SettingError {
 	#[error("Players receive less cards than needed to decide Grand Tichu")]
 	TooManyGTCards,
 
+	#[error("Players receive less cards than needed for the exchange")]
+	TooFewCardsToExchange,
+
 	#[error("The team choosing is invalid")]
 	InvalidTeams,
 
@@ -111,6 +114,12 @@ impl Setting {
 			return Err(SettingError::WrongNumberOfPlayers);
 		}
 
+		// Everyone gives a card to each other player
+		let num_others = self.num_players - 1;
+		if !self.skip_exchange && self.cards_per_player() < num_others {
+			return Err(SettingError::TooFewCardsToExchange);
+		}
+
 		if self.cards_per_player() < self.num_cards_gt {
 			return Err(SettingError::TooManyGTCards);
 		}
@@ -118,7 +127,7 @@ impl Setting {
 		Ok(())
 	}
 
-	/// Only 4 players form teams, otherwise everyone plays alone (e.g. Trichu)
+	/// Returns false if everyone plays alone (e.g. Trichu)
 	pub fn has_teams(&self) -> bool {
 		self.num_teams() != self.num_players
 	}

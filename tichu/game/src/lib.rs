@@ -507,6 +507,11 @@ impl Game {
 	}
 
 	pub fn has_folded(&self, plr_id: PlayerID) -> bool {
+		// They're skipped, so they can't fold
+		if self.has_finished(plr_id) {
+			return false;
+		}
+
 		let owner = match &self.best_trick_opt {
 			Some(best) => best.owner,
 			None => return false,
@@ -588,7 +593,8 @@ impl Game {
 
 	/// Returns whether a player played all the cards
 	pub fn has_finished(&self, plr_id: PlayerID) -> bool {
-		let correct_phase = self.phase == Phase::Playing;
+		// Before playing, `finished` means that the player has decided on Grand Tichu
+		let correct_phase = matches!(self.phase, Phase::Playing | Phase::GiveAway);
 		let finished = self
 			.players
 			.get(plr_id)
