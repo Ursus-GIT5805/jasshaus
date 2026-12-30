@@ -376,7 +376,14 @@ body > .PlayerMSG {
 	}
 }
 
+@keyframes appear {
+	from { visibility: hidden; }
+}
+
 #endWindow {
+	/* The last trick stays visible for a while */
+	animation: appear 0s 2s backwards;
+
 	flex-direction: column;
 	justify-content: center;
 	text-align: center;
@@ -455,7 +462,18 @@ body > .PlayerMSG {
 }
 
 #wish_window {
+	position: absolute;
+
+	text-align: center;
+	max-width: 12rem;
+	overflow: auto;
+
+	z-index: 42;
+
+	margin: 1rem;
+
 	bottom: var(--hand-height);
+    left: 0;
 }
 
 #turnindicator {

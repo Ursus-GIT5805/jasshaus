@@ -53,14 +53,13 @@ pub enum Event {
 	/// Only the server knows who has the One
 	StartPlaying(PlayerID),
 
-    /// Player has now these cards
+	/// Player has now these cards
 	SetCards(Cardset, PlayerID),
 
 	/// The receiver gets these cards
 	AddCards(Cardset),
 	/// Another player gets this many cards
 	AddCardsPrivate(usize, PlayerID),
-
 	ExchangeCardsReceived(Vec<Card>),
 
 	/// The cards nobody received, sent right before the event that ends the round
@@ -93,19 +92,26 @@ pub enum Phase {
 	Playing,
 }
 
+#[derive(Tsify)]
+#[tsify(into_wasm_abi, from_wasm_abi)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BestTrick {
+	pub owner: PlayerID,
+	pub trick: Trick,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[wasm_bindgen(getter_with_clone)]
 pub struct Game {
 	pub phase: Phase,
 	pub wished_number: Option<u8>,
-	best_trick: Option<Trick>,
+	best_trick_opt: Option<BestTrick>,
 	played_cards: Cardset,
 
 	/// The cards nobody received. It's empty until the round ends.
 	hidden_cards: Cardset,
 
 	pub first_finished: Option<PlayerID>,
-	pub best_player: PlayerID,
 	pub current_player: PlayerID,
 
 	pub setting: Setting,
@@ -150,12 +156,11 @@ impl Game {
 		Self {
 			phase: Phase::None,
 			wished_number: None,
-			best_trick: None,
+			best_trick_opt: None,
 			played_cards: Cardset::default(),
 			hidden_cards: Cardset::default(),
 
 			first_finished: None,
-			best_player: 0,
 			current_player: 0,
 
 			setting,
@@ -167,7 +172,7 @@ impl Game {
 	}
 
 	pub fn clear_turn_data(&mut self) {
-		self.best_trick = None;
+		self.best_trick_opt = None;
 		self.played_cards.clear();
 	}
 
@@ -210,7 +215,7 @@ impl Game {
 
 	/// Ends the round and handles the points
 	pub fn end_round(&mut self) {
-		if self.best_trick.is_some() {
+		if self.best_trick_opt.is_some() {
 			self.resolve_trick();
 		}
 
@@ -228,7 +233,7 @@ impl Game {
 			self.players[first_plr].won_cards.merge(&gain);
 		}
 
-        // TODO: This is the current "general" implementation of giving away hand cards. Consider change.
+		// TODO: This is the current "general" implementation of giving away hand cards. Consider change.
 		// Give hand cards of unfinished players (who are all in the same team) to the next team.
 		// The client doesn't know these hands, but they're exactly the dealt cards nobody has won.
 		if let Some(plr_id) = self.players.iter().position(|plr| !plr.finished()) {
@@ -266,8 +271,8 @@ impl Game {
 	/// Takes the current cards and gives them to the `last_player`
 	/// (i.e. give the cards to the player with the best trick)
 	fn resolve_trick(&mut self) {
-		let rule = match &self.best_trick {
-			Some(trick) => trick.rule(),
+		let rule = match &self.best_trick_opt {
+			Some(best) => best.trick.rule(),
 			None => return,
 		};
 
@@ -277,7 +282,12 @@ impl Game {
 	/// Proceed to the next player that will act next
 	fn advance_player(&mut self) {
 		let num_players = self.players.len();
-		let end = self.best_player;
+		let end = match &self.best_trick_opt {
+			// Stop there even if the owner is finished, since they win the trick
+			Some(best) => best.owner,
+			None => self.current_player,
+		};
+
 		let mut cur = (self.current_player + 1) % num_players;
 
 		while self.players[cur].finished() && cur != end {
@@ -298,12 +308,15 @@ impl Game {
 			self.first_finished = Some(plr_id);
 			self.add_tichu_scores();
 		}
-		let is_fast_finish = self.num_finished_teams() == 1;
+
+		let team_id = self.players[plr_id].team_id;
+		let team_size = self.players_of_team(team_id).len();
+		let is_fast_finish =
+			self.num_finished_teams() == 1 && self.num_finished_players() == team_size;
 
 		// One team finished and no other player of another team did!
 		if is_fast_finish {
 			// Give extra points for finishing fast
-			let team_id = self.players[plr_id].team_id;
 			self.teams[team_id].points += self.setting.fast_finish_points;
 		}
 	}
@@ -313,10 +326,10 @@ impl Game {
 	pub fn play_trick(&mut self, trick: Trick, plr_id: PlayerID) {
 		let cards = trick.cards.clone();
 		let rule = trick.rule();
-		let power = rule.played_power(&trick, self.best_trick.as_ref());
+		let table_opt = self.best_trick_opt.as_ref().map(|best| &best.trick);
+		let power = rule.played_power(&trick, table_opt);
 
 		self.played_cards.merge(&cards);
-		self.best_player = plr_id;
 		self.current_player = plr_id;
 
 		let plr = &mut self.players[plr_id];
@@ -350,7 +363,8 @@ impl Game {
 	pub fn fold(&mut self) {
 		self.advance_player();
 
-		if self.current_player == self.best_player {
+		let best_opt = self.best_trick_opt.as_ref();
+		if best_opt.is_some_and(|best| best.owner == self.current_player) {
 			self.resolve_trick();
 		}
 	}
@@ -361,8 +375,8 @@ impl Game {
 			return false;
 		}
 
-		let trick = match &self.best_trick {
-			Some(tr) => tr,
+		let trick = match &self.best_trick_opt {
+			Some(best) => &best.trick,
 			None => return false,
 		};
 
@@ -389,8 +403,6 @@ impl Game {
 			.iter()
 			.position(|plr| plr.cards.contains(ONE))
 			.unwrap_or(0);
-
-		self.best_player = self.current_player;
 	}
 
 	fn add_tichu_scores(&mut self) {
@@ -401,10 +413,10 @@ impl Game {
 
 		for (id, plr) in self.players.iter().enumerate() {
 			let points = match plr.tichu {
-                Some(state) => match state {
-				    TichuState::Tichu => self.setting.tichu_points,
-				    TichuState::GrandTichu => self.setting.grand_tichu_points,
-                },
+				Some(state) => match state {
+					TichuState::Tichu => self.setting.tichu_points,
+					TichuState::GrandTichu => self.setting.grand_tichu_points,
+				},
 				None => continue,
 			};
 			let sign = if id == first_plr { 1 } else { -1 };
@@ -460,7 +472,7 @@ impl Game {
 		if self.phase == Phase::GiveAway {
 			self.players[plr_id].won_cards.merge(&self.played_cards);
 			self.played_cards.clear();
-			self.best_trick = None;
+			self.best_trick_opt = None;
 
 			self.phase = Phase::Playing;
 
@@ -515,13 +527,13 @@ impl Game {
 
 		if plr_id != self.current_player {
 			// Only bombs can be played out of turn, if a trick was already played
-			if !trick.is_bomb() || self.best_trick.is_none() {
+			if !trick.is_bomb() || self.best_trick_opt.is_none() {
 				return Err(GameError::WrongTime);
 			}
 		}
 
-		let best = match &self.best_trick {
-			Some(trick) => trick,
+		let best = match &self.best_trick_opt {
+			Some(best) => &best.trick,
 			None => {
 				// no best trick, so there might be a wish
 				let res = if let Some(wish) = self.wished_number {
@@ -554,21 +566,23 @@ impl Game {
 		}
 	}
 
+	pub fn can_exchange(&self, plr_id: PlayerID) -> bool {
+		self.phase == Phase::Exchange && !self.players[plr_id].has_exchanged
+	}
+
 	/// Checks whether the given player can legally exchange the given cards
-	pub fn can_exchange(&self, cards: &[Card], plr_id: PlayerID) -> bool {
+	pub fn is_legal_exchange(&self, cards: &[Card], plr_id: PlayerID) -> bool {
 		let plr = &self.players[plr_id];
-		let is_time = self.phase == Phase::Exchange && !plr.has_exchanged;
-
-		if !is_time || cards.iter().any(|card| !card.is_legal()) {
-			return false;
-		}
-
-		// Each other player gets a different card
-		let num_others = self.players.len() - 1;
 		let set = Cardset::from(cards.iter().copied());
-		let is_complete = cards.len() == num_others && set.len() == num_others;
 
-		is_complete && plr.cards.contains_set(set)
+		// Each other player gets a card
+		let num_others = self.players.len() - 1;
+		let is_complete = cards.len() == num_others && set.len() == cards.len();
+
+		let is_legal = cards.iter().all(Card::is_legal);
+		let player_has_cards = plr.cards.contains_set(set);
+
+		self.can_exchange(plr_id) && is_complete && is_legal && player_has_cards
 	}
 
 	/// Checks whether the given player can take back the exchanging cards
@@ -612,9 +626,10 @@ impl Game {
 
 	/// Checks whether the given player can announce the given state
 	pub fn can_call(&self, _state: TichuState, plr_id: PlayerID) -> bool {
-        self.players.get(plr_id)
-            .map(|p| p.tichu.is_none())
-            .unwrap_or(false)
+		self.players
+			.get(plr_id)
+			.map(|p| p.tichu.is_none())
+			.unwrap_or(false)
 	}
 
 	/// Checks whether the given player can get the remaining cards (and call Grand Tichu)
@@ -637,9 +652,7 @@ impl Game {
 		let tid1 = self.players[plr_id].team_id;
 		let tid2 = self.players[target].team_id;
 
-		self.phase == Phase::GiveAway
-            && self.current_player == plr_id
-            && tid1 != tid2
+		self.phase == Phase::GiveAway && self.current_player == plr_id && tid1 != tid2
 	}
 
 	/// Returns the player IDs of the given team ID.
@@ -674,22 +687,23 @@ impl Game {
 	}
 
 	pub fn has_folded(&self, plr_id: PlayerID) -> bool {
-		if self.best_trick.is_none() {
-			return false;
-		}
+		let owner = match &self.best_trick_opt {
+			Some(best) => best.owner,
+			None => return false,
+		};
 
 		let n = self.players.len();
 
-		let idx_curplr = (self.current_player + n - self.best_player) % n;
-		let idx_plr = (plr_id + n - self.best_player) % n;
+		let idx_curplr = (self.current_player + n - owner) % n;
+		let idx_plr = (plr_id + n - owner) % n;
 
 		0 < idx_plr && idx_plr < idx_curplr
 	}
 
 	/// Returns true if the round should end
 	pub fn is_round_over(&self) -> bool {
-		let trick_must_be_won = match &self.best_trick {
-			Some(trick) => trick.rule().must_be_won(),
+		let trick_must_be_won = match &self.best_trick_opt {
+			Some(best) => best.trick.rule().must_be_won(),
 			None => false,
 		};
 
@@ -753,14 +767,18 @@ impl Game {
 impl Game {
 	/// Gives the played cards to the `last_player`, who leads next
 	fn collect_trick(&mut self) {
-		self.current_player = self.best_player;
-		let plr = &mut self.players[self.best_player];
+		let owner = match self.best_trick_opt.take() {
+			Some(best) => best.owner,
+			None => return,
+		};
+
+		self.current_player = owner;
+		let plr = &mut self.players[owner];
 		plr.won_cards.merge(&self.played_cards);
 
 		self.played_cards.clear();
-		self.best_trick = None;
 
-		if self.players[self.best_player].finished() {
+		if self.players[owner].finished() {
 			self.advance_player();
 		}
 	}
@@ -769,10 +787,25 @@ impl Game {
 	fn pass_lead_to_teammate(&mut self, plr_id: PlayerID) {
 		let next = self.next_teammate(plr_id);
 		self.current_player = next;
-		self.best_player = next;
 
 		if self.players[next].finished() {
 			self.advance_player();
+		}
+	}
+
+	/// Returns the best trick on the table
+	pub fn get_best_trick(&self) -> Option<Trick> {
+		match &self.best_trick_opt {
+			Some(best) => Some(best.trick.clone()),
+			None => None,
+		}
+	}
+
+	/// Returns the PlayerID who own the trick on the table
+	pub fn get_best_trick_owner(&self) -> Option<PlayerID> {
+		match &self.best_trick_opt {
+			Some(best) => Some(best.owner),
+			None => None,
 		}
 	}
 }

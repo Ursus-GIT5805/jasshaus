@@ -3,9 +3,11 @@ import { createCardElement, number_name, trick_to_ele } from "./tichu.js";
 import {
 	Action,
 	Card,
+	Cardset,
 	Effect,
 	get_card_id,
 	get_display_cards,
+	parse_all_tricks,
 	PlayerView,
 	Setting,
 	TeamView,
@@ -38,11 +40,7 @@ const TICHU_NAMES: Record<TichuState, string> = {
 };
 
 export interface UICallbacks {
-	/// Try to do an action. Returns false if it's illegal.
 	act: (action: Action) => boolean;
-	/// Get all tricks that can be played with exactly these cards, starting with the strongest
-	getLegalTricks: (cards: Card[]) => Trick[];
-	/// Called when a player says something about the game
 	onmessage: (msg: string, plr_id: PlayerID) => void;
 }
 
@@ -210,7 +208,8 @@ export class UI {
 	}
 
 	private playSelected() {
-		const tricks = this.callbacks.getLegalTricks(this.hand.get_selected());
+		const cardset = Cardset.from_list(this.hand.get_selected());
+		const tricks = parse_all_tricks(cardset);
 		if (tricks.length === 0) return;
 
 		const choose_best: boolean = get_tichu_settings().choose_best;
@@ -311,14 +310,18 @@ export class UI {
 	// ===== Effects =====
 
 	playEffect(effect: Effect) {
-		// Those are handled by Main
-		if (effect === "SettingChanged" || effect === "RoundEnded") return;
+		// It's handled by Main
+		if (effect === "SettingChanged") return;
 
 		if (effect === "Bomb") {
 			getEle("explosion").animate({ opacity: [1, 1, 0] }, EXPLOSION_DURATION);
 			this.playSound("/sound/boom.mp3");
-		} else if (effect === "Dog") {
+		} else if ("Dog" in effect) {
+			this.carpet.update(effect.Dog.trick);
 			this.playSound("/sound/bark.ogg");
+		} else if ("RoundEnded" in effect) {
+			const { trick_opt } = effect.RoundEnded;
+			if (trick_opt) this.carpet.update(trick_opt);
 		} else if ("Called" in effect) {
 			const { plr_id, tichu } = effect.Called;
 
@@ -435,13 +438,11 @@ export class UI {
 	}
 
 	private renderTable() {
-		const { trick_opt, wish_opt, players } = this.view;
-
-		this.carpet.update(trick_opt ?? undefined);
+		const { trick_opt, wish_opt } = this.view;
 
 		// Without a best trick, someone has won the cards
-		const has_ended = !players.some((plr) => plr.has_best_trick);
-		if (has_ended) this.carpet.clean_after(CARPET_DELAY);
+		if (trick_opt) this.carpet.update(trick_opt);
+		else this.carpet.clean_after(CARPET_DELAY);
 
 		const wish_name = typeof wish_opt === "number" ? number_name(wish_opt) : "";
 		setTextOf("wish_number", wish_name)

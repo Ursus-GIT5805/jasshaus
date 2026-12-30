@@ -16,7 +16,7 @@ use tsify_next::Tsify;
 use wasm_bindgen::prelude::*;
 
 use crate::card::*;
-use crate::{Game, PlayerID};
+use crate::{BestTrick, Game, PlayerID};
 
 type Power = u8;
 
@@ -60,8 +60,11 @@ pub trait TrickRule {
 	}
 
 	/// Called when the trick is played, after the cards left the player's hand
-	fn on_play(&self, game: &mut Game, trick: Trick, _plr_id: PlayerID) {
-		game.best_trick = Some(trick);
+	fn on_play(&self, game: &mut Game, trick: Trick, plr_id: PlayerID) {
+		game.best_trick_opt = Some(BestTrick {
+			owner: plr_id,
+			trick,
+		});
 		game.advance_player();
 	}
 

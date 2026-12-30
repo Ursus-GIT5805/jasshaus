@@ -5,7 +5,7 @@ import { UI } from "./interface.js";
 import { VoteHandler } from "./voting.js";
 import { ClientData, ClientID, OptPlayerID, PlayerID, Wshandler } from "./wshandler.js";
 
-/// How long the finished round stays visible
+/// How long the finished round stays visible in ms
 const ROUND_END_DELAY = 2000;
 
 /// Connects the server, the GameClient (rules and state) and the UI (display)
@@ -14,6 +14,9 @@ export class Main {
 
 	/// Created as soon as the server tells us which player we are
 	client: undefined | GameClient = undefined;
+
+	/// While frozen, the UI keeps displaying the finished round
+	is_frozen: boolean = false;
 
 	comm: CommHandler;
 	vote: VoteHandler;
@@ -30,7 +33,6 @@ export class Main {
 
 		this.ui = new UI({
 			act: (action) => this.act(action),
-			getLegalTricks: (cards) => this.client?.get_legal_tricks(cards) ?? [],
 			onmessage: (msg, plr_id) => this.logMessage(msg, plr_id),
 		});
 
@@ -108,14 +110,31 @@ export class Main {
 		}
 
 		const effects = this.client.handle_event(event);
-		const view = this.client.view();
 
-		if (effects.includes("SettingChanged")) this.ui.setup(this.client.setting(), view);
+		if (effects.includes("SettingChanged")) {
+			this.ui.setup(this.client.setting(), this.client.view());
+		}
 
-		this.ui.render(view);
+		// Effects can put cards on the carpet, and rendering starts the timer to remove them
 		for (const effect of effects) this.ui.playEffect(effect);
+		this.render();
 
-		if (effects.includes("RoundEnded")) setTimeout(() => this.closeRound(), ROUND_END_DELAY);
+		const has_round_ended = effects.some((e) => typeof e === "object" && "RoundEnded" in e);
+		if (has_round_ended) this.freeze();
+	}
+
+	render() {
+		if (this.client === undefined || this.is_frozen) return;
+		this.ui.render(this.client.view());
+	}
+
+	/// Keep the current display for a while, then continue with the newest state
+	freeze() {
+		this.is_frozen = true;
+		setTimeout(() => {
+			this.is_frozen = false;
+			this.render();
+		}, ROUND_END_DELAY);
 	}
 
 	/// Send the action to the server, if it's legal
@@ -124,14 +143,7 @@ export class Main {
 		if (this.client === undefined || !event) return false;
 
 		this.wshandler.send({ Event: event });
-		this.ui.render(this.client.view());
+		this.render();
 		return true;
-	}
-
-	closeRound() {
-		if (this.client === undefined) return;
-
-		this.client.close_round();
-		this.ui.render(this.client.view());
 	}
 }

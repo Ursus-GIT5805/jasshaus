@@ -17,7 +17,7 @@ impl Game {
 			Action::Fold => self.can_fold(plr_id),
 			Action::Call(tichu) => self.can_call(*tichu, plr_id),
 			Action::FinishDistribution => self.can_get_cards(plr_id),
-			Action::Exchange(Some(cards)) => self.can_exchange(cards, plr_id),
+			Action::Exchange(Some(cards)) => self.is_legal_exchange(cards, plr_id),
 			// Only the server hides the cards
 			Action::Exchange(None) => false,
 			Action::UndoExchange => self.can_undo_exchange(plr_id),

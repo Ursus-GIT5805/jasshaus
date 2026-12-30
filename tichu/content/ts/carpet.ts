@@ -5,8 +5,7 @@ import { trick_to_ele } from "./tichu.js";
 export class Carpet {
 	container: HTMLElement;
 
-	/// The newest trick as JSON, empty if there is none.
-	/// It's kept after the timer cleared the cards, so they aren't drawn again.
+	/// The newest trick as JSON, empty if the pile is won
 	newest: string = "";
 	/// Set by `clean_after`, until the next pile begins
 	clear_timer: undefined | number = undefined;
@@ -16,18 +15,13 @@ export class Carpet {
 	}
 
 	/// Can be called on every render, only a new trick is added to the pile
-	update(trick_opt: undefined | Trick) {
-		if (trick_opt === undefined) {
-			this.clean();
-			return;
-		}
-
-		const key = JSON.stringify(trick_opt);
+	update(trick: Trick) {
+		const key = JSON.stringify(trick);
 		if (key !== this.newest) {
 			// The first trick of the next turn begins a new pile
 			if (this.clear_timer !== undefined) this.clean();
 
-			this.container.append(trick_to_ele(trick_opt));
+			this.container.append(trick_to_ele(trick));
 			this.newest = key;
 		}
 	}
@@ -36,6 +30,8 @@ export class Carpet {
 	/// Calling it again doesn't restart the timer.
 	clean_after(delay: number) {
 		if (this.clear_timer !== undefined) return;
+
+		this.newest = "";
 		this.clear_timer = window.setTimeout(() => this.container.replaceChildren(), delay);
 	}
 

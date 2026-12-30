@@ -1,4 +1,4 @@
-//! The game from the view of a single player, or of a spectator (who has no player ID).
+//! The game from the view of a single player.
 //!
 //! - `handle_event` takes an event from the server and returns the one-off effects
 //! - `view` returns everything the website has to display
@@ -7,8 +7,6 @@
 //! The rules themselves are in `Game` (see event.rs), which the server uses too.
 
 use crate::*;
-
-// ===== What the website gets =====
 
 #[derive(Tsify)]
 #[tsify(into_wasm_abi)]
@@ -19,7 +17,6 @@ pub enum ViewPhase {
 	Exchange,
 	Playing,
 	GiveAway,
-	RoundEnd,
 	GameOver,
 }
 
@@ -36,29 +33,15 @@ pub struct ReceivedCard {
 #[tsify(into_wasm_abi)]
 #[derive(Clone, Serialize)]
 pub enum Effect {
-	/// The interface must be set up again
 	SettingChanged,
-	/// Someone played a bomb
 	Bomb,
-	Dog,
-	Called {
-		plr_id: PlayerID,
-		tichu: TichuState,
-	},
-	Wished {
-		plr_id: PlayerID,
-		number: u8,
-	},
-	GotCards {
-		plr_id: PlayerID,
-	},
-	ReceivedCards {
-		cards: Vec<ReceivedCard>,
-	},
-	ReceivedDragon {
-		plr_id: PlayerID,
-	},
-	RoundEnded,
+	Dog { trick: Trick },
+	Called { plr_id: PlayerID, tichu: TichuState },
+	Wished { plr_id: PlayerID, number: u8 },
+	GotCards { plr_id: PlayerID },
+	ReceivedCards { cards: Vec<ReceivedCard> },
+	ReceivedDragon { plr_id: PlayerID },
+	RoundEnded { trick_opt: Option<Trick> },
 }
 
 #[derive(Tsify)]
@@ -67,15 +50,14 @@ pub enum Effect {
 pub struct PlayerView {
 	pub num_cards: usize,
 	pub tichu: Option<TichuState>,
-	/// The others wait for a decision of this player
+
 	pub is_deciding: bool,
 	pub is_finished: bool,
 	pub has_folded: bool,
 	pub has_best_trick: bool,
 
-	/// Empty if the cards aren't known. Spectators know the cards of everyone.
+	// Usually private information
 	pub hand: Vec<Card>,
-	/// The cards the player committed to exchange, which aren't in `hand`
 	pub exchange: Vec<Card>,
 }
 
@@ -96,14 +78,17 @@ pub struct View {
 
 	/// The own cards, always empty for spectators
 	pub hand: Vec<Card>,
+
 	/// The cards the player committed to exchange, starting with the one for the next player
 	pub exchange: Vec<Card>,
-	/// The last played trick, it stays visible after someone won it
+
+	/// The best trick, until someone wins it
 	pub trick_opt: Option<Trick>,
 	pub wish_opt: Option<u8>,
 
 	pub players: Vec<PlayerView>,
 	pub teams: Vec<TeamView>,
+
 	/// Team IDs, starting with the best
 	pub ranking: Vec<TeamID>,
 
@@ -112,6 +97,7 @@ pub struct View {
 	pub can_fold: bool,
 	pub can_call_tichu: bool,
 	pub can_call_grand_tichu: bool,
+
 	/// The player has to call Grand Tichu, Tichu or nothing
 	pub can_get_cards: bool,
 	pub can_exchange: bool,
@@ -120,29 +106,11 @@ pub struct View {
 
 // ===== Client =====
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Status {
-	Waiting,
-	Running,
-	Over,
-}
-
-/// The finished round stays visible until `close_round`,
-/// while `GameClient::game` is already in the next one.
-struct FinishedRound {
-	game: Game,
-	trick_opt: Option<Trick>,
-}
-
 #[wasm_bindgen]
 pub struct GameClient {
 	/// Spectators don't have one
 	player_id_opt: Option<PlayerID>,
 	game: Game,
-	status: Status,
-
-	trick_opt: Option<Trick>,
-	finished_opt: Option<FinishedRound>,
 }
 
 #[wasm_bindgen]
@@ -152,34 +120,20 @@ impl GameClient {
 		Self {
 			player_id_opt,
 			game: Game::new(Setting::default()),
-			status: Status::Waiting,
-			trick_opt: None,
-			finished_opt: None,
 		}
 	}
 
 	/// Handle an event from the server
 	pub fn handle_event(&mut self, event: Event) -> Vec<Effect> {
 		let mut effects = self.get_effects(&event);
-		let can_end_round = matches!(
-			event,
-			Event::Action(Action::Play(..) | Action::Fold | Action::GiveAway(_), _)
-		);
-		let new_status_opt = match event {
-			Event::Setting(_) => Some(Status::Waiting),
-			Event::NewGame | Event::State(..) => Some(Status::Running),
-			_ => None,
-		};
+		let is_action = matches!(event, Event::Action(..));
 
-		self.update_table(&event);
 		self.game.handle_event(event, self.player_id_opt);
 
-		if let Some(status) = new_status_opt {
-			self.reset(status);
-		}
-		if can_end_round && self.game.is_round_over() {
-			self.finish_round();
-			effects.push(Effect::RoundEnded);
+		if is_action && self.game.is_round_over() {
+			let trick_opt = self.game.best_trick_opt.clone().map(|best| best.trick);
+			self.game.end_round();
+			effects.push(Effect::RoundEnded { trick_opt });
 		}
 
 		effects
@@ -187,41 +141,20 @@ impl GameClient {
 
 	/// Returns the event to send to the server, or nothing if the action is illegal
 	pub fn try_action(&self, action: Action) -> Option<Event> {
-		if !self.can_act() {
-			return None;
-		}
-
 		let plr_id = self.player_id_opt?;
 		self.game.check_action(&action, plr_id).ok()?;
 		Some(Event::Action(action, plr_id))
 	}
 
 	/// Returns the legal tricks which use exactly the given cards, starting with the strongest
-	pub fn get_legal_tricks(&self, cards: Vec<Card>) -> Vec<Trick> {
-		if !self.can_act() {
-			return vec![];
-		}
-
-		let mut tricks = parse_all_tricks(Cardset::from(cards));
-		tricks.retain(|trick| self.is_legal_trick(trick));
-		tricks.sort_by_key(|trick| (trick.rule().tier(), trick.power));
-		tricks.reverse();
-		tricks
-	}
-
 	pub fn setting(&self) -> Setting {
 		self.game.setting.clone()
-	}
-
-	/// Continue with the next round
-	pub fn close_round(&mut self) {
-		self.finished_opt = None;
 	}
 
 	/// Returns everything that has to be displayed
 	pub fn view(&self) -> View {
 		let phase = self.get_phase();
-		let game = self.get_visible_game();
+		let game_ref = &self.game;
 		let players = self.get_players(phase);
 		let own_view_opt = self.player_id_opt.map(|id| players[id].clone());
 		let (hand, exchange) = own_view_opt
@@ -230,32 +163,31 @@ impl GameClient {
 
 		let can = |check: fn(&Game, PlayerID) -> bool| {
 			// Spectators can't do anything
-			self.player_id_opt.is_some_and(|id| check(game, id))
+			self.player_id_opt.is_some_and(|id| check(game_ref, id))
 		};
 		let has_turn = matches!(phase, ViewPhase::Playing | ViewPhase::GiveAway);
-		let is_on_turn = has_turn && self.player_id_opt == Some(game.current_player);
+		let is_on_turn = has_turn && self.player_id_opt == Some(game_ref.current_player);
 
 		View {
 			phase,
-			current_player_opt: has_turn.then_some(game.current_player),
+			current_player_opt: has_turn.then_some(game_ref.current_player),
 
 			hand,
 			exchange,
-			trick_opt: self.get_visible_trick(),
-			wish_opt: game.wished_number,
+			trick_opt: game_ref.get_best_trick(),
+			wish_opt: game_ref.wished_number,
 
 			players,
-			teams: get_teams(game),
-			ranking: game.rank_teams(),
+			teams: get_teams(game_ref),
+			ranking: game_ref.rank_teams(),
 
 			is_on_turn,
 			can_play: phase == ViewPhase::Playing && (is_on_turn || self.can_bomb()),
 			can_fold: can(Game::can_fold),
 			can_call_tichu: can(Game::can_call_tichu),
 			can_call_grand_tichu: can(Game::can_call_grand_tichu),
-			can_get_cards: self.can_act() && can(Game::can_get_cards),
-			can_exchange: phase == ViewPhase::Exchange
-				&& can(|game, id| !game.players[id].has_exchanged),
+			can_get_cards: can(Game::can_get_cards),
+			can_exchange: can(Game::can_exchange),
 			must_give_away: phase == ViewPhase::GiveAway && is_on_turn,
 		}
 	}
@@ -294,49 +226,6 @@ impl GameClient {
 			})
 			.collect()
 	}
-
-	/// Keep track of what `Game` doesn't remember
-	fn update_table(&mut self, event: &Event) {
-		match event {
-			Event::Action(Action::Play(trick, _), _) => {
-				// The power of a single Phoenix depends on the card below
-				let table_opt = self.game.best_trick.as_ref();
-				let power = trick.rule().played_power(trick, table_opt);
-				self.trick_opt = Some(Trick {
-					power,
-					..trick.clone()
-				});
-			}
-			Event::Action(Action::GiveAway(_), _) | Event::StartPhase(Phase::Distributing) => {
-				self.trick_opt = None
-			}
-			_ => {}
-		}
-	}
-
-	fn reset(&mut self, status: Status) {
-		self.status = status;
-		self.trick_opt = self.game.best_trick.clone();
-		self.finished_opt = None;
-
-		// After joining, the game could've already ended
-		if self.game.is_game_over() {
-			self.status = Status::Over;
-		}
-	}
-
-	fn finish_round(&mut self) {
-		self.game.end_round();
-
-		if self.game.is_goal_reached() {
-			self.status = Status::Over;
-		}
-
-		self.finished_opt = Some(FinishedRound {
-			game: self.game.clone(),
-			trick_opt: self.trick_opt.clone(),
-		});
-	}
 }
 
 fn get_action_effects(action: &Action, plr_id: PlayerID) -> Vec<Effect> {
@@ -347,7 +236,9 @@ fn get_action_effects(action: &Action, plr_id: PlayerID) -> Vec<Effect> {
 		},
 		// A bomb never contains the One, so there's no wish
 		Action::Play(trick, _) if trick.is_bomb() => Effect::Bomb,
-		Action::Play(trick, _) if trick.kind == TrickKind::Dog => Effect::Dog,
+		Action::Play(trick, _) if trick.kind == TrickKind::Dog => Effect::Dog {
+			trick: trick.clone(),
+		},
 		Action::FinishDistribution => Effect::GotCards { plr_id },
 		Action::Call(tichu) => Effect::Called {
 			plr_id,
@@ -363,79 +254,38 @@ fn get_action_effects(action: &Action, plr_id: PlayerID) -> Vec<Effect> {
 // View ------
 
 impl GameClient {
-	fn can_act(&self) -> bool {
-		self.status == Status::Running && self.finished_opt.is_none()
-	}
-
-	fn is_legal_trick(&self, trick: &Trick) -> bool {
-		self.player_id_opt
-			.is_some_and(|id| self.game.check_play(trick, None, id).is_ok())
-	}
-
 	/// Bombs can also be played when the player isn't on turn
 	fn can_bomb(&self) -> bool {
-		let Some(own_id) = self.player_id_opt else {
-			return false;
+		let plr_id = match self.player_id_opt {
+			Some(id) => id,
+			None => return false,
 		};
 
-		possible_tricks(&self.game.players[own_id].cards)
+		let all_tricks = possible_tricks(&self.game.players[plr_id].cards);
+
+		all_tricks
 			.iter()
 			.filter(|trick| trick.is_bomb())
-			.any(|trick| self.is_legal_trick(trick))
-	}
-
-	fn get_visible_game(&self) -> &Game {
-		match &self.finished_opt {
-			Some(round) => &round.game,
-			None => &self.game,
-		}
-	}
-
-	fn get_visible_trick(&self) -> Option<Trick> {
-		match &self.finished_opt {
-			Some(round) => round.trick_opt.clone(),
-			None => self.trick_opt.clone(),
-		}
+			.any(|trick| self.game.check_play(trick, None, plr_id).is_ok())
 	}
 
 	fn get_phase(&self) -> ViewPhase {
-		if self.finished_opt.is_some() {
-			return ViewPhase::RoundEnd;
+		if self.game.is_game_over() {
+			return ViewPhase::GameOver;
 		}
 
-		match self.status {
-			Status::Waiting => ViewPhase::Waiting,
-			Status::Over => ViewPhase::GameOver,
-			Status::Running => match self.game.phase {
-				Phase::None => ViewPhase::Waiting,
-				Phase::Distributing => ViewPhase::Distributing,
-				Phase::Exchange => ViewPhase::Exchange,
-				Phase::Playing => ViewPhase::Playing,
-				Phase::GiveAway => ViewPhase::GiveAway,
-			},
+		match self.game.phase {
+			Phase::None => ViewPhase::Waiting,
+			Phase::Distributing => ViewPhase::Distributing,
+			Phase::Exchange => ViewPhase::Exchange,
+			Phase::Playing => ViewPhase::Playing,
+			Phase::GiveAway => ViewPhase::GiveAway,
 		}
-	}
-
-	/// The known hand sorted by number, with the special cards at the end
-	fn get_hand(&self, player: &Player, phase: ViewPhase) -> Vec<Card> {
-		if phase == ViewPhase::GameOver {
-			return vec![];
-		}
-
-		let mut cards = player.cards.clone();
-		// They're still in the hand until everyone has exchanged
-		for card in player.exchange.iter() {
-			cards.erase(*card);
-		}
-
-		let mut hand = cards.as_vec();
-		hand.sort_by_key(|card| (card.color == SPECIAL_COLOR, card.number));
-		hand
 	}
 
 	fn get_players(&self, phase: ViewPhase) -> Vec<PlayerView> {
-		let game = self.get_visible_game();
-		let is_visible_trick_best = game.best_trick.is_some();
+		let game = &self.game;
+		let best_player_opt = game.best_trick_opt.as_ref().map(|best| best.owner);
 
 		game.players
 			.iter()
@@ -456,15 +306,33 @@ impl GameClient {
 					tichu: plr.tichu,
 					is_deciding,
 					is_finished,
-					has_folded: self.game.has_folded(id),
-					has_best_trick: is_visible_trick_best && game.best_player == id,
+					has_folded: game.has_folded(id),
+					has_best_trick: best_player_opt == Some(id),
 
-					hand: self.get_hand(plr, phase),
+					hand: get_hand(plr, phase),
 					exchange: plr.exchange.clone(),
 				}
 			})
 			.collect()
 	}
+}
+
+/// The known hand sorted by number, with the special cards at the end
+fn get_hand(player: &Player, phase: ViewPhase) -> Vec<Card> {
+	match phase {
+		ViewPhase::GameOver => return vec![],
+		_ => {}
+	}
+
+	let mut cards = player.cards.clone();
+	// They're still in the hand until everyone has exchanged
+	for card in player.exchange.iter() {
+		cards.erase(*card);
+	}
+
+	let mut hand = cards.as_vec();
+	hand.sort_by_key(|card| (card.color == SPECIAL_COLOR, card.number));
+	hand
 }
 
 fn get_teams(game: &Game) -> Vec<TeamView> {
