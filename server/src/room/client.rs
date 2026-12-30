@@ -152,6 +152,11 @@ impl ClientHandler {
 		Some((conn, id))
 	}
 
+	/// Returns the player ID of the client, or nothing if it's spectating
+	pub fn get_player_id(&self, client_id: ClientID) -> Option<usize> {
+		self.clients.get(&client_id)?.player_id
+	}
+
 	/// Returns the number of clients that aren't spectating
 	pub fn num_players(&self) -> usize {
 		self.clients.values().filter(|c| !c.is_spectating()).count()

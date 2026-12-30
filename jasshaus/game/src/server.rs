@@ -237,7 +237,12 @@ impl ServerRoom for JassRoom {
 		Ok(())
 	}
 
-	async fn on_enter(&mut self, clients: &mut ClientHandler, plr_id: usize) {
+	async fn on_enter(&mut self, clients: &mut ClientHandler, client_id: ClientID) {
+		// There's no view for spectators yet
+		let Some(plr_id) = clients.get_player_id(client_id) else {
+			return;
+		};
+
 		if self.starts > 0 {
 			let game = self.game.public_clone();
 			let hand = self.game.players[plr_id].hand;
@@ -279,7 +284,7 @@ impl ServerRoom for JassRoom {
 		let n = self.game.setting.num_players;
 		(1, n)
 	}
-	fn should_end(&self) -> bool {
+	fn is_over(&self) -> bool {
 		self.game.is_game_over()
 	}
 }

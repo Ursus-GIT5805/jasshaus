@@ -575,6 +575,18 @@ impl Game {
 		}
 	}
 
+	/// Returns whether a player played all the cards
+	pub fn has_finished(&self, plr_id: PlayerID) -> bool {
+		let correct_phase = self.phase == Phase::Playing;
+		let finished = self
+			.players
+			.get(plr_id)
+			.map(Player::finished)
+			.unwrap_or(false);
+
+		correct_phase && finished
+	}
+
 	/// Clone the gamestate with only public information
 	pub fn public_clone(&self) -> Self {
 		let mut state = self.clone();

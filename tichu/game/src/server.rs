@@ -10,18 +10,16 @@ use crate::{legal::GameError, *};
 #[derive(Clone, Eq, PartialEq)]
 pub struct TichuRoom {
 	starts: u32,
-	/// The cards that aren't dealt yet. After dealing, only the hidden cards are left.
+	/// The cards that aren't dealt yet.
 	pile: Cardset,
 	game: Game,
 }
 
 impl TryFrom<Setting> for TichuRoom {
-	type Error = ();
+	type Error = SettingError;
 
 	fn try_from(item: Setting) -> Result<Self, Self::Error> {
-		if item.is_legal().is_err() {
-			return Err(());
-		}
+		item.is_legal()?;
 
 		let out = Self {
 			starts: 0,
@@ -33,30 +31,6 @@ impl TryFrom<Setting> for TichuRoom {
 	}
 }
 
-// Spectators ------
-//
-// They get every public event like the players do, and additionally what's hidden from the others.
-
-async fn send_to_spectators(clients: &mut ClientHandler, event: Event) {
-	let message = SocketMessage::Event(event);
-
-	for client in clients.values_mut() {
-		if client.is_spectating() {
-			client.send(message.clone()).await;
-		}
-	}
-}
-
-impl TichuRoom {
-	/// Show the current hand of the player to the spectators
-	async fn reveal_hand(&self, clients: &mut ClientHandler, plr_id: PlayerID) {
-		let hand = self.game.players[plr_id].cards.clone();
-		send_to_spectators(clients, Event::SetCards(hand, plr_id)).await;
-	}
-}
-
-// Events ------
-
 impl TichuRoom {
 	/// Apply the action and send it to everyone
 	async fn broadcast(&mut self, clients: &mut ClientHandler, action: Action, plr_id: PlayerID) {
@@ -64,6 +38,61 @@ impl TichuRoom {
 		clients.ev_send_to_all(Event::Action(action, plr_id)).await;
 	}
 
+	/// Spectators and finished players can see all private information
+	fn is_watcher(&self, plr_id_opt: Option<PlayerID>) -> bool {
+		match plr_id_opt {
+			Some(id) => self.game.has_finished(id),
+			None => true, // spectator
+		}
+	}
+
+	/// The current game, containing only what the client is allowed to see
+	fn get_state(&self, plr_id_opt: Option<PlayerID>) -> Event {
+		let game = if self.is_watcher(plr_id_opt) {
+			self.game.clone()
+		} else {
+			self.game.public_clone()
+		};
+
+		let (hand, exchange) = match plr_id_opt {
+			Some(id) => {
+				let plr = &self.game.players[id];
+				(plr.cards.clone(), plr.exchange.clone())
+			}
+			None => (Cardset::new(), vec![]), // spectator
+		};
+
+		Event::State(game, hand, exchange)
+	}
+
+	/// Watchers are clients that can see all information
+	async fn send_to_watchers(&self, clients: &mut ClientHandler, event: Event) {
+		let message = SocketMessage::Event(event);
+
+		for client in clients.values_mut() {
+			if self.is_watcher(client.player_id) {
+				client.send(message.clone()).await;
+			}
+		}
+	}
+
+	/// Show the current hand of the player to the watchers
+	async fn reveal_hand(&self, clients: &mut ClientHandler, plr_id: PlayerID) {
+		let hand = self.game.players[plr_id].cards.clone();
+		let event = Event::SetCards(hand, plr_id);
+		self.send_to_watchers(clients, event).await;
+	}
+
+	async fn reveal_all_hands(&self, clients: &mut ClientHandler) {
+		for plr_id in 0..self.game.players.len() {
+			self.reveal_hand(clients, plr_id).await;
+		}
+	}
+}
+
+// Events ------
+
+impl TichuRoom {
 	/// Take random cards from the pile
 	fn draw_cards(&mut self, num: usize) -> Cardset {
 		let cards = self.pile.choose_k(num);
@@ -127,6 +156,10 @@ impl TichuRoom {
 		clients.ev_send_to_all(Event::Action(action, plr_id)).await;
 
 		if !is_round_over {
+			// The player just finished. The clients remove the cards that are played afterwards.
+			if self.is_watcher(Some(plr_id)) {
+				self.reveal_all_hands(clients).await;
+			}
 			return;
 		}
 
@@ -144,7 +177,7 @@ impl TichuRoom {
 		let public_event = Event::Action(Action::Exchange(None), plr_id);
 		clients.ev_send_to(plr_id, private_event.clone()).await;
 		clients.ev_send_to_all_except(plr_id, public_event).await;
-		send_to_spectators(clients, private_event).await;
+		self.send_to_watchers(clients, private_event).await;
 
 		if !self.game.is_exchange_over() {
 			return;
@@ -163,9 +196,7 @@ impl TichuRoom {
 		}
 
 		self.game.apply_exchange();
-		for id in 0..num_players {
-			self.reveal_hand(clients, id).await;
-		}
+		self.reveal_all_hands(clients).await;
 		self.start_playing(clients).await;
 	}
 
@@ -207,33 +238,19 @@ impl ServerRoom for TichuRoom {
 		Ok(())
 	}
 
-	async fn on_enter(&mut self, clients: &mut ClientHandler, plr_id: PlayerID) {
-		if self.starts > 0 {
-			let plr = &self.game.players[plr_id];
-			let hand = plr.cards.clone();
-			let exchange = plr.exchange.clone();
-
-			let ev = Event::State(self.game.public_clone(), hand, exchange);
-			clients.ev_send_to(plr_id, ev).await;
-		} else {
-			let ev = Event::Setting(self.game.setting.clone());
-			clients.ev_send_to(plr_id, ev).await;
-		}
-	}
-
-	async fn on_leave(&mut self, _clients: &mut ClientHandler, _plr_id: PlayerID) {}
-
-	/// Send the whole game to a new spectator. It already contains all hands.
-	async fn on_spectator_enter(&mut self, clients: &mut ClientHandler, client_id: ClientID) {
+	async fn on_enter(&mut self, clients: &mut ClientHandler, client_id: ClientID) {
 		let event = if self.starts > 0 {
-			Event::State(self.game.clone(), Cardset::new(), vec![])
+			self.get_state(clients.get_player_id(client_id))
 		} else {
 			Event::Setting(self.game.setting.clone())
 		};
+
 		clients
 			.send_to(client_id, SocketMessage::Event(event))
 			.await;
 	}
+
+	async fn on_leave(&mut self, _clients: &mut ClientHandler, _plr_id: PlayerID) {}
 
 	async fn on_event(
 		&mut self,
@@ -245,11 +262,11 @@ impl ServerRoom for TichuRoom {
 			return Ok(());
 		}
 
-		// Never use the player ID inside of the event, since the client could've sent anything.
-		// Everything else can only be sent by the server.
+		// Only server can send non actions
 		let Event::Action(action, _) = event else {
 			return Err(GameError::WrongTime);
 		};
+
 		self.game.check_action(&action, plr_id)?;
 
 		match action {
@@ -268,7 +285,8 @@ impl ServerRoom for TichuRoom {
 		let n = self.game.setting.num_players;
 		(n, n)
 	}
-	fn should_end(&self) -> bool {
+
+	fn is_over(&self) -> bool {
 		self.game.is_game_over()
 	}
 }
