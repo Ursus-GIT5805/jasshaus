@@ -53,18 +53,6 @@ impl TichuRoom {
 		let hand = self.game.players[plr_id].cards.clone();
 		send_to_spectators(clients, Event::SetCards(hand, plr_id)).await;
 	}
-
-	/// Send the whole game to a new spectator. It already contains all hands.
-	pub async fn on_spectator_enter(&self, clients: &mut ClientHandler, client_id: ClientID) {
-		let event = if self.starts > 0 {
-			Event::State(self.game.clone(), Cardset::new(), vec![])
-		} else {
-			Event::Setting(self.game.setting.clone())
-		};
-		clients
-			.send_to(client_id, SocketMessage::Event(event))
-			.await;
-	}
 }
 
 // Events ------
@@ -234,6 +222,18 @@ impl ServerRoom for TichuRoom {
 	}
 
 	async fn on_leave(&mut self, _clients: &mut ClientHandler, _plr_id: PlayerID) {}
+
+	/// Send the whole game to a new spectator. It already contains all hands.
+	async fn on_spectator_enter(&mut self, clients: &mut ClientHandler, client_id: ClientID) {
+		let event = if self.starts > 0 {
+			Event::State(self.game.clone(), Cardset::new(), vec![])
+		} else {
+			Event::Setting(self.game.setting.clone())
+		};
+		clients
+			.send_to(client_id, SocketMessage::Event(event))
+			.await;
+	}
 
 	async fn on_event(
 		&mut self,

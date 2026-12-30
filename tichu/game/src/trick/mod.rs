@@ -9,7 +9,7 @@ mod consecutive;
 mod samenum;
 mod shape;
 
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 
 use serde::{Deserialize, Serialize};
 use tsify_next::Tsify;
@@ -166,13 +166,13 @@ pub fn possible_tricks(cards: &Cardset) -> Vec<Trick> {
 		.collect()
 }
 
-/// Returns all tricks which use exactly the given cards
+/// Returns all tricks which use exactly the given cards, starting with the strongest
 #[wasm_bindgen]
 pub fn parse_all_tricks(item: Cardset) -> Vec<Trick> {
-	possible_tricks(&item)
-		.into_iter()
-		.filter(|trick| trick.cards.len() == item.len())
-		.collect()
+	let mut tricks = possible_tricks(&item);
+	tricks.retain(|trick| trick.cards.len() == item.len());
+	tricks.sort_by_key(|trick| Reverse((trick.rule().tier(), trick.power)));
+	tricks
 }
 
 #[wasm_bindgen]

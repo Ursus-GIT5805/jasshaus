@@ -146,7 +146,6 @@ impl GameClient {
 		Some(Event::Action(action, plr_id))
 	}
 
-	/// Returns the legal tricks which use exactly the given cards, starting with the strongest
 	pub fn setting(&self) -> Setting {
 		self.game.setting.clone()
 	}
@@ -165,7 +164,10 @@ impl GameClient {
 			// Spectators can't do anything
 			self.player_id_opt.is_some_and(|id| check(game_ref, id))
 		};
-		let has_turn = matches!(phase, ViewPhase::Playing | ViewPhase::GiveAway);
+		// The finished round stays visible for a while, but nobody can play anymore
+		let is_round_over = game_ref.is_round_over();
+		let has_turn =
+			!is_round_over && matches!(phase, ViewPhase::Playing | ViewPhase::GiveAway);
 		let is_on_turn = has_turn && self.player_id_opt == Some(game_ref.current_player);
 
 		View {
@@ -182,7 +184,9 @@ impl GameClient {
 			ranking: game_ref.rank_teams(),
 
 			is_on_turn,
-			can_play: phase == ViewPhase::Playing && (is_on_turn || self.can_bomb()),
+			can_play: phase == ViewPhase::Playing
+				&& !is_round_over
+				&& (is_on_turn || self.can_bomb()),
 			can_fold: can(Game::can_fold),
 			can_call_tichu: can(Game::can_call_tichu),
 			can_call_grand_tichu: can(Game::can_call_grand_tichu),

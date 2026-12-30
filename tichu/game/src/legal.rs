@@ -230,6 +230,11 @@ impl Game {
 			return Err(GameError::WrongTime);
 		}
 
+		// A Cardset can't contain illegal cards, so this must be checked first
+		if !cards.iter().all(Card::is_legal) {
+			return Err(GameError::IllegalExchange);
+		}
+
 		let plr = &self.players[plr_id];
 
 		let set = Cardset::from(cards.iter().copied());
@@ -238,10 +243,9 @@ impl Game {
 		let num_others = self.players.len() - 1;
 		let is_complete = cards.len() == num_others && set.len() == cards.len();
 
-		let is_legal = cards.iter().all(Card::is_legal);
 		let player_has_cards = plr.cards.contains_set(set);
 
-		let good = is_complete && is_legal && player_has_cards;
+		let good = is_complete && player_has_cards;
 
 		if good {
 			Ok(())
