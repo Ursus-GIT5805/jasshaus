@@ -452,7 +452,7 @@ export class UI {
 		else this.carpet.clean_after(CARPET_DELAY);
 
 		const wish_name = typeof wish_opt === "number" ? number_name(wish_opt) : "";
-		setTextOf("wish_number", wish_name)
+		setTextOf("wish_number", wish_name);
 	}
 
 	private isOwnTeam(team: TeamView): boolean {
@@ -489,7 +489,6 @@ export class UI {
 				this.players.toggleClass(name, id, state);
 			}
 
-
 			setTextOf(`num_cards${id}`, `${plr.num_cards}`);
 			setTextOf(`fold_info${id}`, plr.has_folded ? "Folded" : "");
 
@@ -506,8 +505,7 @@ export class UI {
 	private renderPlayButton() {
 		const { can_play, is_on_turn } = this.view;
 
-		const selected_bomb = this.getSelectedTricks()
-			.some((trick) => is_bomb(trick))
+		const selected_bomb = this.getSelectedTricks().some((trick) => is_bomb(trick));
 
 		const is_visible = can_play && (is_on_turn || selected_bomb);
 		setVisible(getEle("play"), is_visible);
@@ -528,7 +526,6 @@ export class UI {
 
 		getEle("gamePhase").textContent = phase;
 		teams.forEach((team, id) => setTextOf(`points_team${id}`, `${team.points}`));
-
 
 		if (must_give_away) this.displayInfo("Choose an opponent to give the dragon.");
 		else setVisible(infoWindow, false);
@@ -574,14 +571,12 @@ export class UI {
 
 	displayInfo(text: string) {
 		infoWindow.textContent = text;
-		setVisible(infoWindow, true)
+		setVisible(infoWindow, true);
 	}
 
 	playSound(path: string) {
 		const audioElement = new Audio(path);
 
-		audioElement.play()
-			.catch((error) => console.error('Playback failed:', error));
-
+		audioElement.play().catch((error) => console.error("Playback failed:", error));
 	}
 }

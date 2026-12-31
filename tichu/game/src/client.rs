@@ -166,8 +166,7 @@ impl GameClient {
 		};
 		// The finished round stays visible for a while, but nobody can play anymore
 		let is_round_over = game_ref.is_round_over();
-		let has_turn =
-			!is_round_over && matches!(phase, ViewPhase::Playing | ViewPhase::GiveAway);
+		let has_turn = !is_round_over && matches!(phase, ViewPhase::Playing | ViewPhase::GiveAway);
 		let is_on_turn = has_turn && self.player_id_opt == Some(game_ref.current_player);
 
 		View {

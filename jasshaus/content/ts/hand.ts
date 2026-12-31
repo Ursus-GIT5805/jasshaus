@@ -101,7 +101,7 @@ export class Hand<Card extends object> {
 		});
 
 		ele.onmouseenter = (e) => {
-			if (!this.selecting || !this.sweeping) return
+			if (!this.selecting || !this.sweeping) return;
 
 			// If left button is down
 			if (e.buttons == 1) this.toggleSelected(ele);

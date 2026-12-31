@@ -178,7 +178,7 @@ impl<'a> Server<'a> {
 				post(|req: String| async move {
 					let mut rooms = post_binding.lock().await;
 
-					let game_setting: G::Setting =match serde_json::from_str(req.as_str()) {
+					let game_setting: G::Setting = match serde_json::from_str(req.as_str()) {
 						Ok(msg) => msg,
 						Err(_) => {
 							return Response::builder()
@@ -191,7 +191,7 @@ impl<'a> Server<'a> {
 					let room_setting = RoomSetting {
 						public: true,
 						password: None,
-						allow_spectators: true,
+						allow_spectators: false,
 					};
 
 					let res = rooms.create_room(game_setting, room_setting);

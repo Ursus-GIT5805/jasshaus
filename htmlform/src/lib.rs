@@ -13,8 +13,8 @@ macro_rules! html_generic {
 		}
 	};
 	($x:literal for $t:ty, $($t2:ty),+) => {
-		html_generic!{$x for $($t2),*}
 		html_generic!{$x for $t}
+		html_generic!{$x for $($t2),*}
 	};
 }
 

@@ -37,7 +37,7 @@ impl Player {
 	}
 
 	pub fn has_called(&self) -> bool {
-        self.tichu.is_some()
+		self.tichu.is_some()
 	}
 
 	pub fn clear_round_data(&mut self) {
