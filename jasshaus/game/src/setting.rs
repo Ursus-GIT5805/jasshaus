@@ -8,6 +8,8 @@ use wasm_bindgen::prelude::*;
 use htmlform::*;
 use htmlform_macros::*;
 
+pub const JOKER_LIMIT: usize = 8;
+
 #[derive(Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[derive(PartialEq, Eq, std::fmt::Debug, Clone, Copy, Serialize, Deserialize)]
@@ -249,6 +251,52 @@ impl Setting {
 	pub fn num_allowed(&self) -> usize {
 		self.playtype.iter().map(|p| p.allow as usize).sum()
 	}
+
+	pub fn is_legal(&self) -> Result<(), GameSettingError> {
+		// Otherwise, the game would be over before it starts
+		let has_illegal_goal = match self.end_condition {
+			EndCondition::Points(goal) | EndCondition::Rounds(goal) => goal < 1,
+			EndCondition::None => false,
+		};
+		let has_illegal_card = match self.startcondition {
+			StartingCondition::Card(card) => !card.is_legal(),
+			StartingCondition::Random => false,
+		};
+		let has_too_many_jokers = match self.announce {
+			AnnounceRule::Onetime { ref jokers, .. } => JOKER_LIMIT < jokers.len(),
+			_ => false,
+		};
+
+		if has_illegal_goal {
+			return Err(GameSettingError::IllegalGoal);
+		}
+		if self.num_players == 0 {
+			return Err(GameSettingError::NoPlayers);
+		}
+		if self.num_players > NUM_CARDS {
+			return Err(GameSettingError::TooManyPlayers);
+		}
+		if self.team_choosing == TeamChoosing::Periodic(0) {
+			return Err(GameSettingError::NoTeams);
+		}
+		if self.playtype.len() != NUM_PLAYTYPES {
+			return Err(GameSettingError::IncorrectAmountPlaytypes);
+		}
+		if self.num_allowed() == 0 {
+			return Err(GameSettingError::NoPlaytypesAllowed);
+		}
+		if self.point_recv_order.len() != NUM_POINT_SOURCES {
+			return Err(GameSettingError::IncorrectAmountPointOrder);
+		}
+		if has_illegal_card {
+			return Err(GameSettingError::IllegalStartingCard);
+		}
+		if has_too_many_jokers {
+			return Err(GameSettingError::TooManyJokers);
+		}
+
+		Ok(())
+	}
 }
 
 impl Default for Setting {
@@ -257,54 +305,33 @@ impl Default for Setting {
 	}
 }
 
-// #[derive(error::Error)]
+/// The messages are displayed on the website
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum GameSettingError {
-	NoPlaytypesAllowed,
+	#[error("Das Ziel muss mindestens 1 sein")]
+	IllegalGoal,
+	#[error("Es braucht mindestens eine Person")]
+	NoPlayers,
+	#[error("Es hat zu viele Personen")]
 	TooManyPlayers,
+	#[error("Es braucht mindestens ein Team")]
+	NoTeams,
+	#[error("Es ist kein Trumpf erlaubt")]
+	NoPlaytypesAllowed,
+	#[error("Die Anzahl der Trumpfeinstellungen ist falsch")]
 	IncorrectAmountPlaytypes,
+	#[error("Die Punkteregelung ist unvollständig")]
 	IncorrectAmountPointOrder,
+	#[error("Die Startkarte existiert nicht")]
 	IllegalStartingCard,
+	#[error("Es sind höchstens {} Joker erlaubt", JOKER_LIMIT)]
+	TooManyJokers,
 }
 
 #[wasm_bindgen]
 /// Return whether the given setting is legal
 pub fn legal_setting(setting: &Setting) -> bool {
-	// Otherwise, the game would be over before it starts
-	let has_illegal_goal = match setting.end_condition {
-		EndCondition::Points(goal) | EndCondition::Rounds(goal) => goal < 1,
-		EndCondition::None => false,
-	};
-
-	// Some conditions which are illegal
-	let donts = vec![
-		has_illegal_goal,
-		setting.num_allowed() == 0,
-		setting.num_players == 0,
-		setting.num_players > NUM_CARDS,
-		setting.team_choosing == TeamChoosing::Periodic(0),
-		setting.playtype.len() != NUM_PLAYTYPES,
-		setting.point_recv_order.len() != NUM_POINT_SOURCES,
-	];
-
-	match setting.startcondition {
-		StartingCondition::Card(c) => {
-			if !c.is_legal() {
-				return false;
-			}
-		}
-		_ => {}
-	}
-
-	match setting.announce {
-		AnnounceRule::Onetime { ref jokers, .. } => {
-			if 8 < jokers.len() {
-				return false;
-			}
-		}
-		_ => {}
-	}
-
-	!donts.into_iter().any(|x| x)
+	setting.is_legal().is_ok()
 }
 
 #[cfg(target_family = "wasm")]

@@ -15,12 +15,10 @@ pub struct JassRoom {
 }
 
 impl TryFrom<Setting> for JassRoom {
-	type Error = ();
+	type Error = GameSettingError;
 
 	fn try_from(item: Setting) -> Result<Self, Self::Error> {
-		if !legal_setting(&item) {
-			return Err(());
-		}
+		item.is_legal()?;
 
 		let res = Self {
 			starts: 0,
@@ -188,10 +186,30 @@ impl JassRoom {
 	async fn announce(&mut self, clients: &mut ClientHandler, event: Event, plr_id: PlayerID) {
 		self.broadcast(clients, event, plr_id).await;
 
-		if let Some(marriage_plr) = self.game.player_with_marriage() {
-			let team = self.game.players[marriage_plr].team_id;
-			if self.game.would_marriage_win(team) {
-				clients.ev_send_to_all(HasMarriage(marriage_plr)).await;
+		if let Some(marriage_plr) = self.get_winning_marriage_player() {
+			clients.ev_send_to_all(HasMarriage(marriage_plr)).await;
+		}
+	}
+
+	/// Returns the player whose marriage would win the game
+	fn get_winning_marriage_player(&self) -> Option<PlayerID> {
+		let plr_id = self.game.player_with_marriage()?;
+		let team_id = self.game.players[plr_id].team_id;
+
+		self.game.would_marriage_win(team_id).then_some(plr_id)
+	}
+
+	/// The others already got to know the winning marriage at the announcement
+	async fn resend_marriage(&self, clients: &mut ClientHandler, plr_id: PlayerID) {
+		// Later on, the marriage could be unknown to the others
+		if self.game.get_turn_index() > 0 {
+			return;
+		}
+
+		if let Some(marriage_plr) = self.get_winning_marriage_player() {
+			// The own hand is known, and one of the cards could already be played
+			if marriage_plr != plr_id {
+				clients.ev_send_to(plr_id, HasMarriage(marriage_plr)).await;
 			}
 		}
 	}
@@ -200,6 +218,7 @@ impl JassRoom {
 #[async_trait]
 impl ServerRoom for JassRoom {
 	type Setting = Setting;
+	type SettingErr = GameSettingError;
 	type Event = Event;
 	type Err = GameError;
 
@@ -250,6 +269,7 @@ impl ServerRoom for JassRoom {
 			clients
 				.ev_send_to(plr_id, GameState(game, hand, shows))
 				.await;
+			self.resend_marriage(clients, plr_id).await;
 		} else {
 			let setting = self.game.setting.clone();
 			clients.ev_send_to(plr_id, GameSetting(setting)).await;

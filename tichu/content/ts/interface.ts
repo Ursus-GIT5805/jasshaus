@@ -552,7 +552,7 @@ export class UI {
 			}
 
 			const names = team.players.map((id) => this.player_names.get(id) || "???");
-			const ele = document.createElement(`h${place}`);
+			const ele = document.createElement(`h${Math.min(place, 6)}`);
 			ele.textContent = `${place}. ${names.join(", ")} (${team.points})`;
 			return ele;
 		});

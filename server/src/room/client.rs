@@ -6,12 +6,12 @@ use serde::Serialize;
 
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-use tokio::time::Instant;
+use tokio::time::{timeout, Duration, Instant};
 
 use crate::socket_message::*;
 
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 pub type ClientID = usize;
 pub type WsWriter = SplitSink<WebSocket, Message>;
@@ -19,9 +19,20 @@ pub type ConnectionRef = Arc<Mutex<Connection>>;
 
 pub const MAX_CLIENTS: usize = 64;
 
+/// How long sending a message may take before the client gets disconnected
+const SEND_DURATION: Duration = Duration::from_secs(3);
+
+/// How long a client counts as active after its last message
+const ACTIVE_DURATION: Duration = Duration::from_secs(2);
+
 pub struct Connection {
 	pub ws: WsWriter,
 	pub last_response: Instant,
+
+	/// Nothing is sent anymore, since the client already missed a message
+	is_stalled: bool,
+	/// Notified once the connection stalls
+	pub on_stall: Arc<Notify>,
 }
 
 impl Connection {
@@ -29,7 +40,16 @@ impl Connection {
 		Self {
 			ws: ws_tx,
 			last_response: Instant::now(),
+
+			is_stalled: false,
+			on_stall: Arc::default(),
 		}
+	}
+
+	fn stall(&mut self) {
+		error!("Connection stalled!");
+		self.is_stalled = true;
+		self.on_stall.notify_one();
 	}
 }
 
@@ -44,18 +64,33 @@ trait ClientConnection {
 impl ClientConnection for ConnectionRef {
 	async fn send(&mut self, data: Message) {
 		let mut conn = self.lock().await;
-		if let Err(e) = conn.ws.send(data).await {
-			error!("Error sending data socket: {}", e)
+		if conn.is_stalled {
+			return;
+		}
+
+		let result = timeout(SEND_DURATION, conn.ws.send(data)).await;
+		match result {
+			Ok(Ok(_)) => {}
+			Ok(Err(e)) => {
+				error!("Error sending data socket: {}", e)
+			}
+			Err(_) => conn.stall(),
 		}
 	}
 
 	async fn close(&mut self) {
 		let mut conn = self.lock().await;
-		match conn.ws.close().await {
-			Ok(_) => {}
-			Err(e) => {
+		if conn.is_stalled {
+			return;
+		}
+
+		let result = timeout(SEND_DURATION, conn.ws.close()).await;
+		match result {
+			Ok(Ok(_)) => {}
+			Ok(Err(e)) => {
 				error!("Could not close socket: {}", e)
 			}
+			Err(_) => conn.stall(),
 		}
 	}
 
@@ -108,15 +143,10 @@ impl Client {
 		self.send_msg(msg).await;
 	}
 
+	/// Returns true if the client has recently sent something
 	pub async fn is_active(&mut self) -> bool {
-		self.send(SocketMessage::<()>::Ping).await;
-
-		let wait = tokio::time::Duration::from_secs(1);
-		let duration = tokio::time::Duration::from_secs(2);
-		tokio::time::sleep(wait).await;
-
 		let last = self.connection.last_response().await;
-		last.elapsed() < duration
+		last.elapsed() < ACTIVE_DURATION
 	}
 
 	pub async fn close(&mut self) {

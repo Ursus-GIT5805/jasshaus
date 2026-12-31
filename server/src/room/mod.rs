@@ -7,6 +7,7 @@ use rand::prelude::Rng;
 
 use std::{ops::Deref, sync::Arc};
 use tokio::sync::Mutex;
+use tokio::time::Duration;
 
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -15,9 +16,16 @@ use crate::socket_message::{SocketMessage::*, *};
 use client::*;
 use serde::{de::DeserializeOwned, *};
 
+/// How long the clients have time to answer a ping
+const PING_DURATION: Duration = Duration::from_secs(1);
+
 #[async_trait]
-pub trait ServerRoom: TryFrom<<Self as ServerRoom>::Setting> + Send + 'static {
+pub trait ServerRoom:
+	TryFrom<<Self as ServerRoom>::Setting, Error = <Self as ServerRoom>::SettingErr> + Send + 'static
+{
 	type Setting: Default + DeserializeOwned + Send + 'static;
+	/// Tells the user why the setting is illegal
+	type SettingErr: std::error::Error;
 	type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
 	type Err: std::error::Error;
 
@@ -79,8 +87,8 @@ pub enum ConnectionError {
 }
 
 impl<G: ServerRoom> Room<G> {
-	pub fn try_new(game_setting: G::Setting, setting: RoomSetting) -> Result<Self, ()> {
-		let game = G::try_from(game_setting).map_err(|_| ())?;
+	pub fn try_new(game_setting: G::Setting, setting: RoomSetting) -> Result<Self, G::SettingErr> {
+		let game = G::try_from(game_setting)?;
 
 		let res = Room {
 			clients: ClientHandler::default(),
@@ -102,21 +110,32 @@ impl<G: ServerRoom> Room<G> {
 		self.clients.clear();
 	}
 
-	async fn check_active_clients(&mut self) {
-		let mut ids = Vec::<usize>::new();
-		let mut futures = vec![];
-
-		for (id, client) in self.clients.iter_mut() {
-			ids.push(*id);
-			futures.push(client.is_active());
+	/// If all seats are taken, remove the clients which don't respond anymore.
+	/// The room isn't locked while waiting for the responses.
+	pub async fn free_inactive_seats(room: &RoomRef<G>) {
+		{
+			let mut lock = room.lock().await;
+			if lock.get_unused_player_id().is_some() {
+				return;
+			}
+			let ping = SocketMessage::<G::Event>::Ping;
+			lock.clients.send_to_all(ping).await;
 		}
 
-		let results = futures::future::join_all(futures).await;
+		tokio::time::sleep(PING_DURATION).await;
 
-		let iter = std::iter::zip(ids, results);
-		for (id, _) in iter.filter(|(_, active)| !active) {
+		let mut lock = room.lock().await;
+		let mut inactive_ids: Vec<ClientID> = vec![];
+
+		for (id, client) in lock.clients.iter_mut() {
+			if !client.is_active().await {
+				inactive_ids.push(*id);
+			}
+		}
+
+		for id in inactive_ids {
 			debug!("Unregister {} due to inactivity.", id);
-			self.unregister(id).await;
+			lock.unregister(id).await;
 		}
 	}
 
@@ -144,13 +163,7 @@ impl<G: ServerRoom> Room<G> {
 			return Err(ConnectionError::InvalidClientData);
 		}
 
-		let plr_opt = match self.get_unused_player_id() {
-			Some(plr) => Some(plr),
-			None => {
-				self.check_active_clients().await;
-				self.get_unused_player_id()
-			}
-		};
+		let plr_opt = self.get_unused_player_id();
 
 		if !self.setting.allow_spectators && plr_opt.is_none() {
 			return Err(ConnectionError::RoomFull);
@@ -309,6 +322,11 @@ impl<G: ServerRoom> Room<G> {
 	}
 
 	async fn handle_vote(&mut self, vote: usize, client_id: usize) {
+		let num_options = self.vote.as_ref().map_or(0, VotingType::num_options);
+		if num_options <= vote {
+			return;
+		}
+
 		match self.clients.get_mut(&client_id) {
 			Some(client) => {
 				if !client.can_vote() {
@@ -361,6 +379,11 @@ impl<G: ServerRoom> Room<G> {
 		} else {
 			self.clients.num_players() == self.game.get_player_bound().1
 		}
+	}
+
+	/// Returns true if the game is over and no new one was started
+	pub fn has_ended(&self) -> bool {
+		self.state == RoomState::Ending
 	}
 
 	pub fn should_close(&self) -> bool {
@@ -449,8 +472,9 @@ impl RoomIndex {
 	fn new<G: ServerRoom>(id: String, item: &Room<G>) -> Self {
 		let names: Vec<_> = item
 			.clients
-			.iter()
-			.map(|(_, client)| client.data.name.clone())
+			.values()
+			.filter(|client| !client.is_spectating())
+			.map(|client| client.data.name.clone())
 			.collect();
 
 		Self {
@@ -470,14 +494,21 @@ impl<G: ServerRoom> RoomManager<G> {
 		}
 	}
 
+	/// Create a room, or return the reason for the user why it's not possible
 	pub fn create_room(
 		&mut self,
 		game_setting: G::Setting,
 		setting: RoomSetting,
-	) -> Option<(RoomID, RoomRef<G>)> {
+	) -> Result<(RoomID, RoomRef<G>), String> {
+		let room = Room::<G>::try_new(game_setting, setting).map_err(|e| e.to_string())?;
+		let roomref = Arc::from(Mutex::from(room));
+
 		#[cfg(debug_assertions)]
 		let id: RoomID = {
 			let id = self.room_next;
+			if self.rooms.contains_key(&id) {
+				return Err(String::from("The room ID is already used"));
+			}
 			self.room_next += 1;
 			id
 		};
@@ -493,28 +524,17 @@ impl<G: ServerRoom> RoomManager<G> {
 				id = rng.gen();
 
 				if 100 <= attempt {
-					return None;
+					return Err(String::from("No free room ID found"));
 				}
 			}
 
 			id
 		};
 
-		// Handle if rooms are
-		let room = match Room::<G>::try_new(game_setting, setting) {
-			Ok(r) => r,
-			Err(_) => return None,
-		};
-
-		let roomref = Arc::from(Mutex::from(room));
-
-		if self.rooms.contains_key(&id) {
-			return None;
-		}
 		self.rooms.insert(id.clone(), roomref.clone());
 
 		debug!("Create room {}", id);
-		Some((id, roomref))
+		Ok((id, roomref))
 	}
 
 	pub async fn maintain_room(&mut self, id: &RoomID) {
@@ -573,7 +593,6 @@ impl<G: ServerRoom> RoomManager<G> {
 		});
 
 		let results = futures::future::join_all(iter).await;
-
 		let indices = results.into_iter().filter_map(|x| x).take(32).collect();
 
 		indices

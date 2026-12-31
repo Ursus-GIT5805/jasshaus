@@ -213,6 +213,7 @@ impl TichuRoom {
 #[async_trait]
 impl ServerRoom for TichuRoom {
 	type Setting = Setting;
+	type SettingErr = SettingError;
 	type Event = Event;
 	type Err = GameError;
 

@@ -28,6 +28,16 @@ pub enum VotingType {
 	Revanche,
 }
 
+impl VotingType {
+	/// Must match the options in voting.ts
+	pub fn num_options(&self) -> usize {
+		match self {
+			VotingType::Revanche => 2,
+			_ => 0, // not implemented yet
+		}
+	}
+}
+
 #[derive(Clone, PartialEq, std::fmt::Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum SocketMessage<T> {

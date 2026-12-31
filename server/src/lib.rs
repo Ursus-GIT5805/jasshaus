@@ -2,8 +2,9 @@ use socket_message::{ClientData, SocketMessage};
 use std::marker::Send;
 use std::{future::Future, pin::Pin, sync::Arc};
 use tokio::sync::Mutex;
+use tokio::time::Duration;
 
-use tokio::net::UnixListener;
+use tokio::net::{UnixListener, UnixStream};
 
 use axum::{
 	extract::ws::{Message, WebSocket, WebSocketUpgrade},
@@ -26,6 +27,27 @@ pub mod socket_message;
 use room::*;
 
 type RoomHandlerRef<G> = Arc<Mutex<RoomManager<G>>>;
+
+/// How long an empty room stays open
+const REJOIN_DURATION: Duration = Duration::from_secs(30);
+
+/// Answer a single request of the admin tool
+async fn handle_unix_request<G: ServerRoom>(
+	socket: UnixStream,
+	rooms: RoomHandlerRef<G>,
+) -> Result<(), Box<dyn std::error::Error>> {
+	let mut data = vec![];
+	socket.readable().await?;
+	socket.try_read_buf(&mut data)?;
+
+	let cmd: ServerRequest = bincode::deserialize(&data)?;
+	let answer = rooms.lock().await.process_request(cmd).await;
+	let msg = bincode::serialize(&answer)?;
+
+	socket.writable().await?;
+	socket.try_write(&msg)?;
+	Ok(())
+}
 
 async fn handle_ws_connection<G: ServerRoom>(
 	mut ws: WebSocket,
@@ -73,7 +95,13 @@ async fn handle_ws_connection<G: ServerRoom>(
 		}
 	};
 
-	handle_room(ws, client, room).await;
+	handle_room(ws, client, room.clone()).await;
+
+	// The client could come back, e.g. after reloading the website
+	let has_ended = room.lock().await.has_ended();
+	if !has_ended {
+		tokio::time::sleep(REJOIN_DURATION).await;
+	}
 
 	let mut handler = rooms.lock().await;
 	handler.maintain_room(&room_id).await;
@@ -82,9 +110,10 @@ async fn handle_ws_connection<G: ServerRoom>(
 async fn handle_room<G: ServerRoom>(ws: WebSocket, client: ClientData, room: RoomRef<G>) {
 	let (ws_tx, mut ws_rx) = ws.split();
 
-	let registered_opt = room.lock().await.register(client, ws_tx).await;
+	Room::free_inactive_seats(&room).await;
+	let registered = room.lock().await.register(client, ws_tx).await;
 
-	let connection = match registered_opt {
+	let connection = match registered {
 		Ok(conn) => conn,
 		Err(e) => {
 			error!("Client rejected: {}", e);
@@ -96,7 +125,17 @@ async fn handle_room<G: ServerRoom>(ws: WebSocket, client: ClientData, room: Roo
 
 	debug!("Client[{}] connected!", client_id);
 
-	while let Some(message) = ws_rx.next().await {
+	let on_stall = conn.lock().await.on_stall.clone();
+
+	loop {
+		let message_opt = tokio::select! {
+			message_opt = ws_rx.next() => message_opt,
+			_ = on_stall.notified() => None,
+		};
+		let Some(message) = message_opt else {
+			break;
+		};
+
 		let message = match message {
 			Ok(msg) => msg,
 			Err(e) => {
@@ -163,7 +202,9 @@ impl<'a> Server<'a> {
 				password: None,
 				allow_spectators: true,
 			};
-			rooms.create_room(G::Setting::default(), setting);
+			rooms
+				.create_room(G::Setting::default(), setting)
+				.expect("Could not create the default room!");
 		}
 
 		let roomsref = Arc::from(Mutex::from(rooms));
@@ -197,7 +238,7 @@ impl<'a> Server<'a> {
 					let res = rooms.create_room(game_setting, room_setting);
 
 					match res {
-						Some((id, _)) => {
+						Ok((id, _)) => {
 							let encode = format!("{:08X}", id);
 
 							Response::builder()
@@ -205,9 +246,9 @@ impl<'a> Server<'a> {
 								.body(encode)
 								.unwrap()
 						}
-						None => Response::builder()
+						Err(reason) => Response::builder()
 							.status(StatusCode::FORBIDDEN)
-							.body(String::from("Could not create room"))
+							.body(reason)
 							.unwrap(),
 					}
 				}),
@@ -286,18 +327,9 @@ impl<'a> Server<'a> {
 				while let Ok((socket, _addr)) = listener.accept().await {
 					let roomsref = rooms.clone();
 					tokio::spawn(async move {
-						let binding = roomsref.clone();
-						let mut handler = binding.lock().await;
-
-						let mut data = vec![];
-						socket.try_read_buf(&mut data).unwrap();
-
-						let cmd: ServerRequest = bincode::deserialize(&data).unwrap();
-						let answer = handler.process_request(cmd).await;
-
-						let msg = bincode::serialize(&answer).unwrap();
-						// println!("{:?}", msg);
-						socket.try_write(&msg).unwrap();
+						if let Err(e) = handle_unix_request(socket, roomsref).await {
+							error!("Unix socket error: {}", e);
+						}
 					});
 				}
 			};

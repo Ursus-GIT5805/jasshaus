@@ -106,8 +106,8 @@ window.onload = async () => {
 			let room_id = await response.text();
 			enter_room(room_id);
 		} else {
-			getEle("settingInfo").textContent =
-				"An error occured while creating a room. Have you entered valid data?";
+			const reason = await response.text();
+			getEle("settingInfo").textContent = `Could not create the room: ${reason}`;
 		}
 	});
 	getEle("manualRoomEnter").addEventListener("click", () => {
