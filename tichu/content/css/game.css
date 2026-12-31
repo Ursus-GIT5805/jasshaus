@@ -429,7 +429,6 @@ body > .PlayerMSG {
 	padding: 0.2rem;
 }
 
-/* The cards of a player, only visible for spectators */
 .OpenHand {
 	--card-height: 5rem;
 

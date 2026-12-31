@@ -7,6 +7,7 @@ export class Hand<Card extends object> {
 	cards_gen: number = 0;
 	content_handler: (ele: Card) => HTMLElement;
 	play_handler: (ele: Card) => void;
+	selection_handler: undefined | ((ele: Card[]) => void);
 
 	selecting: boolean = false;
 	/// If the mouse was pressed outside of the hand. Pressing on a card drags it instead.
@@ -63,6 +64,11 @@ export class Hand<Card extends object> {
 		this.clearInsertMarks();
 	}
 
+	private toggleSelected(ele: HTMLElement) {
+		ele.classList.toggle("Selected");
+		this.selection_handler?.(this.get_selected());
+	}
+
 	/// Get all cards in the current hand
 	getCards(): Card[] {
 		let iter = Array.from(this.container.children).map(
@@ -85,7 +91,7 @@ export class Hand<Card extends object> {
 
 		ele.addEventListener("click", () => {
 			if (this.selecting) {
-				ele.classList.toggle("Selected");
+				this.toggleSelected(ele);
 				return;
 			}
 
@@ -98,7 +104,7 @@ export class Hand<Card extends object> {
 			if (!this.selecting || !this.sweeping) return
 
 			// If left button is down
-			if (e.buttons == 1) ele.classList.toggle("Selected");
+			if (e.buttons == 1) this.toggleSelected(ele);
 		};
 
 		const card_string = JSON.stringify(card);
@@ -258,8 +264,10 @@ export class Hand<Card extends object> {
 	selectMode(select?: boolean): boolean {
 		if (select !== undefined) this.selecting = select;
 		else this.selecting = !this.selecting;
-
 		this.setSelected(() => false);
+
+		if (this.selection_handler) this.selection_handler([]);
+
 		return this.selecting;
 	}
 

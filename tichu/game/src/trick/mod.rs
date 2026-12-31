@@ -181,6 +181,11 @@ pub fn parse_trick(item: Vec<Card>) -> Option<Trick> {
 	Trick::try_from(cardset).ok()
 }
 
+#[wasm_bindgen]
+pub fn is_bomb(trick: Trick) -> bool {
+	trick.is_bomb()
+}
+
 /// Returns the cards of the trick in the order they should be displayed
 #[wasm_bindgen]
 pub fn get_display_cards(trick: Trick) -> Vec<Card> {

@@ -7,6 +7,7 @@ import {
 	Effect,
 	get_card_id,
 	get_display_cards,
+	is_bomb,
 	parse_all_tricks,
 	PlayerView,
 	Setting,
@@ -83,6 +84,7 @@ export class UI {
 		);
 		this.hand.indicate_new = false;
 		this.hand.allow_reshuffling = true;
+		this.hand.selection_handler = () => this.renderPlayButton();
 
 		hand_ele.addEventListener("drop", (e) => this.dropIntoHand(e));
 
@@ -207,9 +209,14 @@ export class UI {
 		}
 	}
 
-	private playSelected() {
+	/// All tricks the selected cards could be, starting with the strongest
+	private getSelectedTricks(): Trick[] {
 		const cardset = Cardset.from_list(this.hand.get_selected());
-		const tricks = parse_all_tricks(cardset);
+		return parse_all_tricks(cardset);
+	}
+
+	private playSelected() {
+		const tricks = this.getSelectedTricks();
 		if (tricks.length === 0) return;
 
 		const choose_best: boolean = get_tichu_settings().choose_best;
@@ -495,10 +502,21 @@ export class UI {
 		this.players.setCurrent(current_player_opt ?? undefined);
 	}
 
-	private renderButtons() {
-		const { can_play, can_fold, can_call_tichu, can_call_grand_tichu, can_get_cards } = this.view;
+	/// If the player isn't on turn, it's only visible while a bomb is selected
+	private renderPlayButton() {
+		const { can_play, is_on_turn } = this.view;
 
-		setVisible(getEle("play"), can_play);
+		const selected_bomb = this.getSelectedTricks()
+			.some((trick) => is_bomb(trick))
+
+		const is_visible = can_play && (is_on_turn || selected_bomb);
+		setVisible(getEle("play"), is_visible);
+	}
+
+	private renderButtons() {
+		const { can_fold, can_call_tichu, can_call_grand_tichu, can_get_cards } = this.view;
+
+		this.renderPlayButton();
 		setVisible(getEle("fold"), can_fold);
 		setVisible(getEle("announceTichu"), can_call_tichu);
 		setVisible(getEle("announceGTichu"), can_call_grand_tichu);
