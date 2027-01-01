@@ -6,7 +6,6 @@ import { IS_SPECTATING } from "./utility.js";
 import { VoteHandler } from "./voting.js";
 import { ClientData, ClientID, OptPlayerID, PlayerID, Wshandler } from "./wshandler.js";
 
-/// How long the finished round stays visible in ms
 const ROUND_END_DELAY = 2000;
 
 /// Connects the server, the GameClient (rules and state) and the UI (display)

@@ -4,7 +4,7 @@ import { OptPlayerID, ClientID, ClientData } from "./wshandler.js";
 
 export class CommClientData {
 	muted: boolean = false;
-	constructor() {}
+	constructor() { }
 }
 
 export enum MessageType {
@@ -50,6 +50,14 @@ export class CommHandler extends PeerHandler<CommClientData> {
 		});
 		document.querySelectorAll('*[text="short_player' + pid + '"]').forEach((el) => {
 			el.textContent = shortname;
+		});
+	}
+
+	displaySpectators() {
+		let spectators = super.num_spectators();
+		let spectator_string = spectators > 0 ? String(spectators) : "";
+		document.querySelectorAll('*[text="num_spectators"]').forEach((el) => {
+			el.textContent = spectator_string;
 		});
 	}
 
@@ -231,16 +239,25 @@ export class CommHandler extends PeerHandler<CommClientData> {
 			entry.appendChild(mutediv);
 
 			this.chat.querySelector("#playerSettings")?.appendChild(entry);
+
+			let suffix = player_id === undefined ? " (spectator) " : " "
+
+			this.chatMessage(MessageType.System, `${data.name}${suffix}joined the room`);
 		}
 
 		this.displayClientName(client_id);
+		this.displaySpectators();
 	}
 
 	onclientleave(client_id: ClientID) {
+		let name = this.clients.get(client_id)?.name;
+		if (name) this.chatMessage(MessageType.System, `${name} left the room`);
+
 		super.onclientleave(client_id);
 		if (this.chat) {
 			this.chat.querySelector("#clientSettings" + client_id)?.remove();
 		}
+		this.displaySpectators();
 	}
 
 	onchatmessage(msg: string, client_id: ClientID) {

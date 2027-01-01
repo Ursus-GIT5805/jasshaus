@@ -94,6 +94,13 @@ export class PeerHandler<Data> {
 		return out;
 	}
 
+	/// Returns how many clients are watching, including ourselves
+	num_spectators(): number {
+		const clients = Array.from(this.clients.values());
+		const spectators = clients.filter((client) => client.player_id === undefined);
+		return spectators.length;
+	}
+
 	// ---
 
 	onclient(data: ClientData, client_id: ClientID, player_id: OptPlayerID) {
