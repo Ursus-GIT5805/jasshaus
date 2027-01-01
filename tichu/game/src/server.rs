@@ -217,6 +217,8 @@ impl ServerRoom for TichuRoom {
 	type Event = Event;
 	type Err = GameError;
 
+	const ALLOW_SPECTATORS: bool = true;
+
 	async fn start(&mut self, clients: &mut ClientHandler) -> Result<(), Self::Err> {
 		self.game = Game::new(self.game.setting.clone());
 		self.starts += 1;

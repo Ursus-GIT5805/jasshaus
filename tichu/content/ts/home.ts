@@ -16,8 +16,14 @@ function create_room_ele(room: any): HTMLElement {
 
 	let join = createEle("button", "", "Enter");
 	join.addEventListener("click", () => enter_room(room.id));
+
+	let watch = createEle("button", "", "Watch");
+	watch.addEventListener("click", () => enter_room(room.id, true));
+
 	let join_row = createEle("p");
-	join_row.append(join);
+	const is_full = room.players.length >= room.max_players;
+	if (!is_full) join_row.append(join);
+	join_row.append(watch);
 
 	let ele = createEle("div", "Room");
 	ele.append(title, names, join_row);
@@ -110,10 +116,11 @@ window.onload = async () => {
 			getEle("settingInfo").textContent = `Could not create the room: ${reason}`;
 		}
 	});
-	getEle("manualRoomEnter").addEventListener("click", () => {
-		let input = getEle("roomInput") as HTMLInputElement;
-		enter_room(input.value);
-	});
+
+	const room_input = getEle<HTMLInputElement>("roomInput");
+
+	getEle("manualRoomEnter").addEventListener("click", () => enter_room(room_input.value));
+	getEle("manualRoomWatch").addEventListener("click", () => enter_room(room_input.value, true));
 
 	update_rooms();
 };

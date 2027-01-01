@@ -593,15 +593,23 @@ impl Game {
 
 	/// Returns whether a player played all the cards
 	pub fn has_finished(&self, plr_id: PlayerID) -> bool {
-		// Before playing, `finished` means that the player has decided on Grand Tichu
-		let correct_phase = matches!(self.phase, Phase::Playing | Phase::GiveAway);
-		let finished = self
-			.players
-			.get(plr_id)
-			.map(Player::finished)
-			.unwrap_or(false);
+		let played_all = self.players[plr_id].num_cards == 0;
 
-		correct_phase && finished
+		let phase_condition = match self.phase {
+			Phase::GiveAway => self.current_player != plr_id,
+			Phase::Playing => match self.best_trick_opt {
+				Some(ref best) => {
+					let is_owner = best.owner == plr_id;
+					let must_be_won = best.trick.rule().must_be_won();
+
+					!(is_owner && must_be_won)
+				}
+				None => true,
+			},
+			_ => false,
+		};
+
+		played_all && phase_condition
 	}
 
 	/// Clone the gamestate with only public information

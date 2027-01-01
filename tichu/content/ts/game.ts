@@ -2,6 +2,7 @@ import { Action, Event as GameEvent, GameClient } from "../pkg/tichu_game.js";
 import { CommHandler, MessageType } from "./chat.js";
 import { ClientSetting } from "./clientsetting.js";
 import { UI } from "./interface.js";
+import { IS_SPECTATING } from "./utility.js";
 import { VoteHandler } from "./voting.js";
 import { ClientData, ClientID, OptPlayerID, PlayerID, Wshandler } from "./wshandler.js";
 
@@ -24,10 +25,13 @@ export class Main {
 	setting: ClientSetting;
 	ui: UI;
 
+	/// Called once we have a seat, so never for spectators
+	oninit_callback?: () => void;
+
 	constructor(addr: string, setting: ClientSetting) {
 		this.setting = setting;
 
-		this.wshandler = new Wshandler(addr, setting);
+		this.wshandler = new Wshandler(addr, setting, IS_SPECTATING);
 		this.comm = new CommHandler(setting);
 		this.vote = new VoteHandler(document.body, (idx) => this.wshandler.vote(idx));
 
@@ -63,8 +67,14 @@ export class Main {
 		this.comm.oninit(client_id, player_id);
 		this.ui.oninit(client_id, player_id, num_players);
 
-		if (player_id === undefined) this.vote.spectate();
-		else this.ui.updateName(player_id, this.setting.name);
+		// If spectating
+		if (player_id === undefined) {
+			this.vote.spectate();
+			return;
+		}
+
+		this.ui.updateName(player_id, this.setting.name);
+		this.oninit_callback?.();
 	}
 
 	onclient(data: ClientData, client_id: ClientID, player_id: OptPlayerID) {

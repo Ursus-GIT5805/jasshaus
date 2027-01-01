@@ -5,8 +5,10 @@ export function construct_fetch_url(port: number) {
 	return `${location.origin}/rooms`;
 }
 
-export function enter_room(id: number | string) {
-	window.location.assign(`game.html?room=${id}`);
+/// Spectators never get a seat, even if there's a free one
+export function enter_room(id: number | string, spectate: boolean = false) {
+	const suffix = spectate ? "&spectate=1" : "";
+	window.location.assign(`game.html?room=${id}${suffix}`);
 }
 
 export async function request_room(url: string, data: any): Promise<Response> {

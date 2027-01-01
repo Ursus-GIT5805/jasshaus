@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 #[non_exhaustive]
 pub struct ClientData {
 	pub name: String,
+
+	/// The client only wants to watch, even if there's a free seat
+	#[serde(default)]
+	pub spectate: bool,
 }
 
 impl ClientData {

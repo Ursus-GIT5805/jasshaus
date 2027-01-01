@@ -11,6 +11,7 @@ export type OptPlayerID = undefined | PlayerID;
 
 export type ClientData = {
 	name: string;
+	spectate?: boolean;
 };
 
 export class Wshandler {
@@ -38,15 +39,12 @@ export class Wshandler {
 	rtc_onanswer?: (client_id: ClientID, answer: RTCSessionDescription) => Promise<void>;
 	rtc_onicecandidate?: (client_id: ClientID, candidate: RTCIceCandidate) => Promise<void>;
 
-	constructor(addr: string, setting: ClientSetting) {
+	constructor(addr: string, setting: ClientSetting, spectate: boolean = false) {
 		this.socket = new WebSocket(addr);
 
 		this.socket.onopen = async (_) => {
-			this.send({
-				Introduction: {
-					name: setting.name,
-				},
-			});
+			const data: ClientData = { name: setting.name, spectate };
+			this.send({ Introduction: data });
 		};
 
 		this.socket.onmessage = async (e) => {

@@ -35,6 +35,19 @@ function setupSettings() {
 	getEle("botleftbuttons").append(button);
 }
 
+/// Ask for the microphone and connect to the other players
+async function setupVoiceChat(main: Main) {
+	let response = await fetch("turn_credentials.json");
+	let cred = await response.json();
+
+	await main.comm.init_rtc(cred.username, cred.password, (ice, id) =>
+		main.wshandler.sendICECandidate(ice, id),
+	);
+	main.wshandler.rtc_start();
+
+	getEle("botrightbuttons").append(main.comm.createMicbutton());
+}
+
 // ---
 
 window.onload = async () => {
@@ -50,20 +63,8 @@ window.onload = async () => {
 		console.error(e);
 	}
 
-	if (setting.allow_rtc) {
-		// Spawn a task handling RTC
-		setTimeout(async () => {
-			let response = await fetch("turn_credentials.json");
-			let cred = await response.json();
-
-			await main.comm.init_rtc(cred.username, cred.password, (ice, id) =>
-				main.wshandler.sendICECandidate(ice, id),
-			);
-			main.wshandler.rtc_start();
-
-			getEle("botrightbuttons").append(main.comm.createMicbutton());
-		});
-	}
+	// The server ignores the voice chat of spectators
+	if (setting.allow_rtc) main.oninit_callback = () => setupVoiceChat(main);
 
 	setupSettings();
 

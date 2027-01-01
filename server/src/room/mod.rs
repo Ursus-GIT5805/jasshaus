@@ -24,16 +24,17 @@ pub trait ServerRoom:
 	TryFrom<<Self as ServerRoom>::Setting, Error = <Self as ServerRoom>::SettingErr> + Send + 'static
 {
 	type Setting: Default + DeserializeOwned + Send + 'static;
-	/// Tells the user why the setting is illegal
 	type SettingErr: std::error::Error;
+
 	type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
 	type Err: std::error::Error;
 
+	const ALLOW_SPECTATORS: bool = false;
+
 	async fn start(&mut self, clients: &mut ClientHandler) -> Result<(), Self::Err>;
 
-	/// Send the current game to a new client, which could also be a spectator
-	async fn on_enter(&mut self, clients: &mut ClientHandler, client_id: ClientID);
-	async fn on_leave(&mut self, clients: &mut ClientHandler, plr_id: usize);
+	async fn on_enter(&mut self, _clients: &mut ClientHandler, _client_id: ClientID) {}
+	async fn on_leave(&mut self, _clients: &mut ClientHandler, _client_id: ClientID) {}
 
 	async fn on_event(
 		&mut self,
@@ -163,7 +164,11 @@ impl<G: ServerRoom> Room<G> {
 			return Err(ConnectionError::InvalidClientData);
 		}
 
-		let plr_opt = self.get_unused_player_id();
+		let plr_opt = if client.spectate {
+			None
+		} else {
+			self.get_unused_player_id()
+		};
 
 		if !self.setting.allow_spectators && plr_opt.is_none() {
 			return Err(ConnectionError::RoomFull);
@@ -215,9 +220,9 @@ impl<G: ServerRoom> Room<G> {
 
 		if self.state == RoomState::Entering {
 			let (_, up) = self.game.get_player_bound();
-			let num_connected = self.clients.len();
+			let num_players = self.clients.num_players();
 
-			if num_connected == up {
+			if num_players == up {
 				self.quit_vote().await;
 				let _ = self.game.start(&mut self.clients).await;
 				self.state = RoomState::Playing;
@@ -387,7 +392,7 @@ impl<G: ServerRoom> Room<G> {
 	}
 
 	pub fn should_close(&self) -> bool {
-		self.clients.is_empty()
+		self.clients.num_players() == 0
 	}
 
 	async fn handle_event(&mut self, ev: G::Event, plr_id: usize) {
@@ -407,26 +412,34 @@ impl<G: ServerRoom> Room<G> {
 			None => return,
 		};
 
-		match (input, plr_id_opt) {
-			(ChatMessage(text, _), _) => {
+		// Everyone can chat
+		match &input {
+			ChatMessage(text, _) => {
 				self.clients
-					.send_to_all(ChatMessage::<G::Event>(text, client_id))
+					.send_to_all(ChatMessage::<G::Event>(text.clone(), client_id))
 					.await;
 			}
-			// Spectators can only chat
-			(_, None) => {}
-			(Event(ev), Some(plr_id)) => self.handle_event(ev, plr_id).await,
-			(RtcStart(_), _) => {
+			_ => {}
+		}
+
+		let plr_id = match plr_id_opt {
+			Some(id) => id,
+			None => return, // Spectators can't do more
+		};
+
+		match input {
+			Event(ev) => self.handle_event(ev, plr_id).await,
+			RtcStart(_) => {
 				self.clients
 					.send_to_all_except(client_id, RtcStart::<G::Event>(client_id))
 					.await
 			}
-			(RtcSignaling(s, signal, recv), _) => {
+			RtcSignaling(s, signal, recv) => {
 				self.clients
 					.send_to(recv, RtcSignaling::<G::Event>(s, signal, client_id))
 					.await
 			}
-			(Vote(opt, _), _) => self.handle_vote(opt, client_id).await,
+			Vote(opt, _) => self.handle_vote(opt, client_id).await,
 			_ => {
 				error!("Invalid header!");
 			}

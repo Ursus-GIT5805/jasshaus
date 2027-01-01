@@ -28,6 +28,9 @@ function getRoomID(): null | string {
 }
 export const ROOM_ID = getRoomID();
 
+/// If the user only wants to watch
+export const IS_SPECTATING = new URLSearchParams(location.search).has("spectate");
+
 export function determine_ws_url(port: number): string {
 	if (DEV_MODE) {
 		if (location.protocol == "http:") {

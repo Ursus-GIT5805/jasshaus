@@ -20,8 +20,6 @@ use crate::{BestTrick, Game, PlayerID};
 
 type Power = u8;
 
-// ---
-
 /// The rules of a type of trick.
 /// Everything with a body is a default and can be overridden.
 pub trait TrickRule {
@@ -61,10 +59,12 @@ pub trait TrickRule {
 
 	/// Called when the trick is played, after the cards left the player's hand
 	fn on_play(&self, game: &mut Game, trick: Trick, plr_id: PlayerID) {
-		game.best_trick_opt = Some(BestTrick {
+		let best = BestTrick {
 			owner: plr_id,
 			trick,
-		});
+		};
+
+		game.best_trick_opt = Some(best);
 		game.advance_player();
 	}
 
@@ -76,7 +76,9 @@ pub trait TrickRule {
 
 /// Compares the tier first, then the power of tricks with the same kind and length
 fn default_can_beat(own: &Trick, table: &Trick) -> bool {
-	match own.rule().tier().cmp(&table.rule().tier()) {
+	let tier_diff = own.rule().tier().cmp(&table.rule().tier());
+
+	match tier_diff {
 		Ordering::Greater => true,
 		Ordering::Less => false,
 		Ordering::Equal => {

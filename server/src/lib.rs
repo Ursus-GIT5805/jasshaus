@@ -110,7 +110,9 @@ async fn handle_ws_connection<G: ServerRoom>(
 async fn handle_room<G: ServerRoom>(ws: WebSocket, client: ClientData, room: RoomRef<G>) {
 	let (ws_tx, mut ws_rx) = ws.split();
 
-	Room::free_inactive_seats(&room).await;
+	if !client.spectate {
+		Room::free_inactive_seats(&room).await;
+	}
 	let registered = room.lock().await.register(client, ws_tx).await;
 
 	let connection = match registered {
@@ -200,7 +202,7 @@ impl<'a> Server<'a> {
 			let setting = RoomSetting {
 				public: true,
 				password: None,
-				allow_spectators: true,
+				allow_spectators: G::ALLOW_SPECTATORS,
 			};
 			rooms
 				.create_room(G::Setting::default(), setting)
@@ -232,7 +234,7 @@ impl<'a> Server<'a> {
 					let room_setting = RoomSetting {
 						public: true,
 						password: None,
-						allow_spectators: false,
+						allow_spectators: G::ALLOW_SPECTATORS,
 					};
 
 					let res = rooms.create_room(game_setting, room_setting);
